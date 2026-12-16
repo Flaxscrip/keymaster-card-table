@@ -170,6 +170,13 @@ export interface TableData {
     names: Record<string, string>;
 }
 
+// The games the table offers. Add one here and give it a table in Table.tsx.
+export const GAMES = [
+    { id: 'wallet', name: 'Wallet' },
+    { id: 'memeplex', name: 'Memeplex' },
+] as const;
+export type GameId = typeof GAMES[number]['id'];
+
 export type Lift =
     | { kind: 'id'; name: string }
     | { kind: 'cred'; did: string; dealt?: boolean }
@@ -199,6 +206,9 @@ export type Lift =
     | { kind: 'vote'; did: string }
     | { kind: 'callVote' }
     | { kind: 'amend'; did: string }
+    | { kind: 'pub'; did: string }
+    | { kind: 'writePub'; reply?: string; boost?: string }
+    | { kind: 'follow' }
     | { kind: 'rack' }
     | { kind: 'addChips' }
     | { kind: 'payChips' }
@@ -224,6 +234,9 @@ interface Game {
     box: string | null;
     closeBox: () => void;
     dealer: boolean;
+    // Which game is being played on the table. The wallet is one game; others share its seat and cards.
+    play: GameId;
+    setPlay: (game: GameId) => void;
     committed: string[];
     setCommitted: (dids: string[]) => void;
     setDealer: (on: boolean) => void;
@@ -524,6 +537,8 @@ export function GameProvider({ km, children }: { km: Keymaster; children: ReactN
     const closeAlbum = useCallback(() => setAlbum(null), []);
     const closeBox = useCallback(() => setOpenBox(null), []);
     const [dealer, setDealer] = useState(false);
+    const [play, choosePlay] = useState<GameId>(() => GAMES.some(game => game.id === localStorage.getItem('cardTable.game')) ? localStorage.getItem('cardTable.game') as GameId : 'wallet');
+    const setPlay = useCallback((game: GameId) => { localStorage.setItem('cardTable.game', game); choosePlay(game); setAlbum(null); setOpenBox(null); liftUp(null); }, []);
     const [committed, setCommitted] = useState<string[]>([]);
     const [notes, setNotes] = useState<{ id: number; text: string; bad: boolean }[]>([]);
     const [question, setQuestion] = useState<{ text: string; yes: string; answer: (ok: boolean) => void } | null>(null);
@@ -630,7 +645,7 @@ export function GameProvider({ km, children }: { km: Keymaster; children: ReactN
         return !!moved;
     }, [run, km]);
 
-    const game: Game = { node, moveTo, km, data, loading, busy, lift, setLift, album: data.me ? album : null, closeAlbum, box: data.boxes.some(b => b.did === openBox) ? openBox : null, closeBox, dealer, setDealer, committed, setCommitted, refresh, run, note, ask, nameOf, markSeen, copy };
+    const game: Game = { node, moveTo, km, data, loading, busy, lift, setLift, album: data.me ? album : null, closeAlbum, box: data.boxes.some(b => b.did === openBox) ? openBox : null, closeBox, dealer, setDealer, play, setPlay, committed, setCommitted, refresh, run, note, ask, nameOf, markSeen, copy };
 
     function answer(ok: boolean) {
         question?.answer(ok);

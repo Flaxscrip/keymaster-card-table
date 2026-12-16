@@ -54,3 +54,10 @@ npm run dev                  # http://localhost:4250
 See `src/wallet.ts`: `DrawbridgeClient` for the node, `WalletWeb` for storage, `CipherWeb`
 for crypto, and `new Keymaster({ gatekeeper, wallet, cipher, passphrase })`. A `Buffer`
 polyfill is loaded first (`src/polyfills.ts`), which Keymaster needs in the browser.
+
+## Games on the table
+
+The table hosts more than one game. A switch on the rail moves between them; they share the wallet, the seated identity and the calling cards. A game is one entry in `GAMES` (`src/game.tsx`) and a table component.
+
+- **Wallet**: everything above.
+- **Memeplex**: a reader and writing desk for [Memeplex](https://memeplex.io), the open publishing graph built on Archon. Publications are cards on the spread; lift one for its replies and turn it over for its signed history. Reading comes from the node's Memeplex index (`<node>/memeplex/api/v1`). Writing needs no app, grant or service: the wallet is in the browser, so a post is an asset `{ memeplex: { v: 1, kind, author, text } }` the author creates under their own key on a chain registry (`src/memeplexIndex.ts`, `src/MemeplexTable.tsx`). Follows are kept in the browser. Text is shown plain for now.

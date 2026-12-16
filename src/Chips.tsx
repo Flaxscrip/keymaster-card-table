@@ -63,7 +63,7 @@ export default function ChipsZone() {
         <div className="chips">
             <div className="row centre rack-row">
             <Stacks balance={chips.balance} />
-            <button className="token rack-total" onClick={() => g.setLift({ kind: 'rack' })} aria-label={`${sats(chips.balance)} sats. Open the rack`}>
+            <button className="chip-token rack-total" onClick={() => g.setLift({ kind: 'rack' })} aria-label={`${sats(chips.balance)} sats. Open the rack`}>
                 <strong className={sats(chips.balance).length > 6 ? 'long' : ''}>{sats(chips.balance)}</strong>
                 <span>sats</span>
             </button>

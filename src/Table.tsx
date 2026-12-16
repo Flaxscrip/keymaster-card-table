@@ -2,7 +2,7 @@
 // showdown, your hand and your seat.
 import { ReactNode, useRef, useState } from 'react';
 import { Buffer } from 'buffer';
-import { useGame, Bundle, Contact } from './game';
+import { GAMES, useGame, Bundle, Contact } from './game';
 import {
     CallingCard, Card, CardBack, CredentialBack, CredentialFace, Flip, IdentityBack, IdentityFace, Portrait, dropProps,
 } from './cards';
@@ -13,6 +13,7 @@ import Album, { AssetSlip, HandedSlip, NoteSlip, sleeveFiles } from './Album';
 import MailSlot, { FolderSlip, LetterSlip, MailboxSlip, WireSlip, WriteSlip, WriteWireSlip } from './Mail';
 import { loadWires, saveWires } from './wires';
 import VaultZone, { BoxItemSlip, BoxTable, LoginSlip, NewBoxSlip, SafeSlip } from './Vault';
+import MemeplexTable, { FollowSlip, PubSlip, WritePubSlip } from './MemeplexTable';
 import { CallVoteSlip, VoteSlip, Votes } from './Votes';
 import ChipsZone, { AddChipsSlip, PayChipsSlip, RackSlip, TipSlip } from './Chips';
 import Showdown, { PermitSlip, Permits } from './Showdown';
@@ -35,8 +36,13 @@ export default function Table() {
     return (
         <div className="room">
             <div className="rail">
-                <div className={`felt ${dealer ? 'dealer' : 'player'}`}>
-                    {loading ? <p className="felt-note">Setting the table…</p> : dealer ? <Dealer /> : <PlayerSide />}
+                <div className={`felt ${dealer && g.play === 'wallet' ? 'dealer' : 'player'}`}>
+                    {loading ? <p className="felt-note">Setting the table…</p> : g.play === 'memeplex' ? <MemeplexTable /> : dealer ? <Dealer /> : <PlayerSide />}
+                    <div className="game-plate" role="tablist" aria-label="Game">
+                        {GAMES.map(game => (
+                            <button key={game.id} role="tab" aria-selected={g.play === game.id} className={g.play === game.id ? 'on' : ''} onClick={() => g.setPlay(game.id)}>{game.name}</button>
+                        ))}
+                    </div>
                     <button className="node-plate" onClick={() => g.setLift({ kind: 'node' })} aria-label={`This table is at ${nodeName(g.node)}. Move to another node`}>
                         {nodeName(g.node)}
                     </button>
@@ -266,6 +272,9 @@ function Lifted() {
     if (lift.kind === 'vote') body = <VoteSlip did={lift.did} />;
     if (lift.kind === 'callVote') body = <CallVoteSlip />;
     if (lift.kind === 'amend') body = <AmendSlip did={lift.did} />;
+    if (lift.kind === 'pub') body = <PubSlip key={lift.did} did={lift.did} />;
+    if (lift.kind === 'writePub') body = <WritePubSlip reply={lift.reply} boost={lift.boost} />;
+    if (lift.kind === 'follow') body = <FollowSlip />;
     if (lift.kind === 'rack') body = <RackSlip />;
     if (lift.kind === 'addChips') body = <AddChipsSlip />;
     if (lift.kind === 'payChips') body = <PayChipsSlip />;

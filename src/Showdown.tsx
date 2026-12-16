@@ -4,7 +4,7 @@
 // asked for, once. A permission slip is a Keymaster grant request: an app asks
 // to act in your name, and signing it leaves a standing permit on the table.
 import { useEffect, useState } from 'react';
-import { GRANT_LINK_PREFIX, grantRequestIn, grantRequestOf } from '@didcid/keymaster/grant';
+import { GRANT_LINK_PREFIX, grantIn, grantRequestIn, grantRequestOf } from '@didcid/keymaster/grant';
 import { useGame, CredCard, Permit } from './game';
 import { Card, CardBack, CredentialFace, IdentityFace, Portrait } from './cards';
 import { hash, shortDid, suitColor, SUITS } from './crest';
@@ -150,6 +150,26 @@ export default function Showdown() {
             if (mine) g.note(`That's your own identity, ${mine.name}`);
             else if (known) g.setLift({ kind: 'contact', name: known.name });
             else g.setLift({ kind: 'newContact', did });
+            return;
+        }
+        // A permit: a grant some identity gave an app. Keymaster only lists the
+        // grants a wallet remembers owning, and a wallet recovered from an older
+        // backup has forgotten newer ones. Reading the permit's DID puts it back.
+        const held = grantIn(content);
+        if (held) {
+            const giver = doc.didDocument?.controller || '';
+            const mine = data.ids.find(id => id.did === giver);
+            if (!mine) {
+                g.note(`That's a permit ${g.nameOf(giver) || shortDid(giver)} gave to an app. Only they can change it.`);
+                return;
+            }
+            if (!data.permits.some(p => p.did === did)) await km.addToOwned(did, mine.did);
+            if (mine.current) {
+                g.note('That permit is yours. It is back with your permits.');
+                g.setLift({ kind: 'permit', did });
+            } else {
+                g.note(`That permit belongs to ${mine.name}. Take that seat to see it with your permits.`);
+            }
             return;
         }
         if (content.schema) {

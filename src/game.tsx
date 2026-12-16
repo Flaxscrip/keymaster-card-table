@@ -67,6 +67,25 @@ export interface Bundle {
     members: string[];
 }
 
+// A card room: a club with ranks. The room is its Members group, which holds the
+// Moderators group, which holds the Admins group, so a higher rank passes every
+// lower check. Each of the three carries a `cardRoom` note in its data.
+export interface Room {
+    did: string;
+    name: string;
+    mine: boolean;
+    owner: string;
+    moderators: string;
+    admins: string;
+}
+
+// A group the seated identity made for a room, to seat people in on its own once the owner places it in a rank.
+export interface RoomGroup {
+    did: string;
+    name: string;
+    room: string;
+}
+
 export interface Stock {
     name: string;
     did: string;
@@ -164,6 +183,8 @@ export interface TableData {
     wires: Wire[];
     boxes: Strongbox[];
     votes: Vote[];
+    rooms: Room[];
+    roomGroups: RoomGroup[];
     // The seated identity's Lightning rack at this node. Null when the node has none to offer.
     chips: { open: boolean; balance: number; tips: boolean } | null;
     registries: string[];
@@ -174,6 +195,7 @@ export interface TableData {
 export const GAMES = [
     { id: 'wallet', name: 'Wallet' },
     { id: 'memeplex', name: 'Memeplex' },
+    { id: 'room', name: 'Card Rooms' },
 ] as const;
 export type GameId = typeof GAMES[number]['id'];
 
@@ -209,6 +231,15 @@ export type Lift =
     | { kind: 'pub'; did: string }
     | { kind: 'writePub'; reply?: string; boost?: string }
     | { kind: 'follow' }
+    | { kind: 'openRoom' }
+    | { kind: 'joinRoom' }
+    | { kind: 'seatIn'; room: string; group?: string; who?: string }
+    | { kind: 'deckCard'; room: string; deck: 'role' | 'skill' }
+    | { kind: 'roomSeat'; room: string; did: string; rank: string; group?: string }
+    | { kind: 'roomGroup'; room: string; did: string; rank?: string }
+    | { kind: 'placeGroup'; room: string }
+    | { kind: 'roomSetup'; room: string }
+    | { kind: 'checkRank'; room: string }
     | { kind: 'rack' }
     | { kind: 'addChips' }
     | { kind: 'payChips' }
@@ -251,7 +282,7 @@ interface Game {
     moveTo: (address: string) => Promise<boolean>;
 }
 
-const EMPTY: TableData = { ids: [], hand: [], contacts: [], bundles: [], stock: [], dealt: [], permits: [], assets: [], letters: [], wires: [], boxes: [], votes: [], chips: null, registries: [], names: {} };
+const EMPTY: TableData = { ids: [], hand: [], contacts: [], bundles: [], stock: [], dealt: [], permits: [], assets: [], letters: [], wires: [], boxes: [], votes: [], rooms: [], roomGroups: [], chips: null, registries: [], names: {} };
 
 const GameContext = createContext<Game>(null as any);
 export const useGame = () => useContext(GameContext);
@@ -343,6 +374,8 @@ async function loadTable(km: Keymaster, avatars: Map<string, string>): Promise<T
     const bundles: Bundle[] = [];
     const stock: Stock[] = [];
     const votes: Vote[] = [];
+    const rooms: Room[] = [];
+    const roomGroups: RoomGroup[] = [];
 
     if (me) {
         const aliases = await km.listAliases();
@@ -358,6 +391,9 @@ async function loadTable(km: Keymaster, avatars: Map<string, string>): Promise<T
                 if (!ids.some(id => id.did === did)) {
                     contacts.push({ name: alias, did, avatarUrl: await avatarOf(doc), mailbox: mailboxOf(doc), tips: takesTips(doc) });
                 }
+            } else if (data.group && data.cardRoom?.moderators) {
+                const owner = doc.didDocument?.controller || '';
+                rooms.push({ did, name: data.cardRoom.name || alias, mine: owner === me.did, owner, moderators: data.cardRoom.moderators, admins: data.cardRoom.admins });
             } else if (data.schema) {
                 stock.push({ name: alias, did, schema: data.schema, mine: false });
             } else if (data.vault) {
@@ -391,7 +427,16 @@ async function loadTable(km: Keymaster, avatars: Map<string, string>): Promise<T
 
         for (const did of await km.listGroups().catch(() => [] as string[])) {
             const group = await km.getGroup(did).catch(() => null);
-            if (group) bundles.push({ name: names[did] || group.name, did, members: group.members });
+            if (!group) continue;
+            // A card room's groups belong to the Card Room game, not to the bundles in the Books.
+            const room = ((await resolve(did))?.didDocumentData as any)?.cardRoom;
+            if (room?.moderators) {
+                if (!rooms.some(r => r.did === did)) rooms.push({ did, name: room.name || group.name, mine: true, owner: me.did, moderators: room.moderators, admins: room.admins });
+            } else if (room?.groupOf) {
+                roomGroups.push({ did, name: group.name, room: room.groupOf });
+            } else if (!room) {
+                bundles.push({ name: names[did] || group.name, did, members: group.members });
+            }
         }
 
         for (const did of await km.listSchemas().catch(() => [] as string[])) {
@@ -510,7 +555,7 @@ async function loadTable(km: Keymaster, avatars: Map<string, string>): Promise<T
         }
     }
 
-    return { ids, me, hand, contacts, bundles, stock, dealt, permits, assets, letters, wires, boxes, votes, chips, registries, names };
+    return { ids, me, hand, contacts, bundles, stock, dealt, permits, assets, letters, wires, boxes, votes, rooms, roomGroups, chips, registries, names };
 }
 
 export function GameProvider({ km, children }: { km: Keymaster; children: ReactNode }) {

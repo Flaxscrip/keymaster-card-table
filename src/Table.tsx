@@ -13,6 +13,7 @@ import Album, { AssetSlip, HandedSlip, NoteSlip, sleeveFiles } from './Album';
 import MailSlot, { FolderSlip, LetterSlip, MailboxSlip, WireSlip, WriteSlip, WriteWireSlip } from './Mail';
 import { loadWires, saveWires } from './wires';
 import VaultZone, { BoxItemSlip, BoxTable, LoginSlip, NewBoxSlip, SafeSlip } from './Vault';
+import CardRoomTable, { CheckRankSlip, DeckCardSlip, JoinRoomSlip, OpenRoomSlip, PlaceGroupSlip, RoomGroupSlip, RoomSetupSlip, RoomSeatSlip, SeatInSlip } from './CardRoom';
 import MemeplexTable, { FollowSlip, PubSlip, WritePubSlip } from './MemeplexTable';
 import { CallVoteSlip, VoteSlip, Votes } from './Votes';
 import ChipsZone, { AddChipsSlip, PayChipsSlip, RackSlip, TipSlip } from './Chips';
@@ -37,7 +38,7 @@ export default function Table() {
         <div className="room">
             <div className="rail">
                 <div className={`felt ${dealer && g.play === 'wallet' ? 'dealer' : 'player'}`}>
-                    {loading ? <p className="felt-note">Setting the table…</p> : g.play === 'memeplex' ? <MemeplexTable /> : dealer ? <Dealer /> : <PlayerSide />}
+                    {loading ? <p className="felt-note">Setting the table…</p> : g.play === 'memeplex' ? <MemeplexTable /> : g.play === 'room' ? <CardRoomTable /> : dealer ? <Dealer /> : <PlayerSide />}
                     <div className="game-plate" role="tablist" aria-label="Game">
                         {GAMES.map(game => (
                             <button key={game.id} role="tab" aria-selected={g.play === game.id} className={g.play === game.id ? 'on' : ''} onClick={() => g.setPlay(game.id)}>{game.name}</button>
@@ -275,6 +276,15 @@ function Lifted() {
     if (lift.kind === 'pub') body = <PubSlip key={lift.did} did={lift.did} />;
     if (lift.kind === 'writePub') body = <WritePubSlip reply={lift.reply} boost={lift.boost} />;
     if (lift.kind === 'follow') body = <FollowSlip />;
+    if (lift.kind === 'openRoom') body = <OpenRoomSlip />;
+    if (lift.kind === 'joinRoom') body = <JoinRoomSlip />;
+    if (lift.kind === 'seatIn') body = <SeatInSlip room={lift.room} group={lift.group} who={lift.who} />;
+    if (lift.kind === 'deckCard') body = <DeckCardSlip room={lift.room} deck={lift.deck} />;
+    if (lift.kind === 'roomSeat') body = <RoomSeatSlip room={lift.room} did={lift.did} rank={lift.rank} group={lift.group} />;
+    if (lift.kind === 'roomGroup') body = <RoomGroupSlip room={lift.room} did={lift.did} rank={lift.rank} />;
+    if (lift.kind === 'placeGroup') body = <PlaceGroupSlip room={lift.room} />;
+    if (lift.kind === 'roomSetup') body = <RoomSetupSlip room={lift.room} />;
+    if (lift.kind === 'checkRank') body = <CheckRankSlip room={lift.room} />;
     if (lift.kind === 'rack') body = <RackSlip />;
     if (lift.kind === 'addChips') body = <AddChipsSlip />;
     if (lift.kind === 'payChips') body = <PayChipsSlip />;

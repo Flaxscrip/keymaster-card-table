@@ -16,7 +16,7 @@ const day = (iso?: string) => iso ? new Date(iso).toLocaleDateString(undefined, 
 // Authors name themselves in their identity's data. A name is a claim, so the DID is always near it.
 const authorNames = new Map<string, string>();
 const asked = new Set<string>();
-function useAuthor(did: string): string {
+export function useAuthor(did: string): string {
     const g = useGame();
     const [, redraw] = useState(0);
     useEffect(() => {

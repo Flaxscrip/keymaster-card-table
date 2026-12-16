@@ -886,3 +886,8 @@ button.quoted { display: block; width: 100%; text-align: left; border: 0; border
 .card.blank .face { position: relative; border-radius: 10px; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35); }
 .card.blank .face.credential::after { inset: 6px; }
 .card.blank .blank-fields { padding: 12px 16px 14px; }
+
+/* Dealer's chair has its own Your seat, bottom right as at the table, with the Player token to go back */
+.dealer-grid { grid-template-rows: auto minmax(0, 1fr) auto auto; grid-template-areas: 'stock seats ledger' 'stock blank ledger' 'stock blank seat' 'stock ask seat'; }
+.dealer-grid > .zone[aria-label='Your seat'] { min-height: 190px; }
+@media (max-aspect-ratio: 1/1) { .dealer-grid { grid-template-rows: auto; grid-template-areas: 'seats' 'stock' 'blank' 'ask' 'ledger' 'seat'; } }

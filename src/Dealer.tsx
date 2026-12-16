@@ -2,7 +2,7 @@
 // dealt cards, and asking other players to show theirs.
 import { useEffect, useState } from 'react';
 import { useGame, CredCard, Stock } from './game';
-import { Card, CredentialFace, Portrait, day } from './cards';
+import { Card, CredentialFace, IdentityFace, Portrait, day } from './cards';
 import { Crest, shortDid, suitColor } from './crest';
 import { Zone } from './Table';
 
@@ -121,7 +121,6 @@ export default function Dealer() {
                         <span className="seat-bundle">+</span>
                         <span>Add a player</span>
                     </button>
-                    <button className="dealer-button on" onClick={() => g.setDealer(false)} title="Go back to your seat">Player</button>
                 </div>
             </Zone>
 
@@ -178,6 +177,15 @@ export default function Dealer() {
                     {data.dealt.map(card => <LedgerRow key={card.did} card={card} />)}
                     {!data.dealt.length && <li className="soon">Nothing dealt yet</li>}
                 </ul>
+            </Zone>
+
+            <Zone area="seat" title="Your seat" hint="In the dealer's chair">
+                <div className="seat-row">
+                    <Card className="small seated" label={`Dealing as ${me.name}`} onClick={() => g.setLift({ kind: 'id', name: me.name })}>
+                        <IdentityFace id={me} />
+                    </Card>
+                    <button className="dealer-button on" onClick={() => g.setDealer(false)} title="Go back to your seat at the table">Player</button>
+                </div>
             </Zone>
 
             <Zone area="ask" title="Ask a player" hint="The other side of a showdown">

@@ -1,0 +1,54 @@
+# Keymaster Card Table
+
+An [Archon](https://github.com/archetech/archon) Keymaster wallet you play like a card game.
+Identities, credentials, files, mail, votes and payments are cards, envelopes and chips on a
+casino-felt table. It runs in the browser on a computer or a tablet.
+
+The wallet lives in the browser. The table talks to an Archon node (Drawbridge or
+Gatekeeper) for DID operations, and never uses the node's own Keymaster to sign.
+
+## What's on the table
+
+| Zone | What it does | Keymaster features |
+|---|---|---|
+| Your seat, Identities | Your identities as cards; take a seat, rename, set an avatar, reprint keys | `createId`, `setCurrentId`, `rotateKeys` |
+| Your hand | Credentials you hold; pin one to your identity face down or face up | `acceptCredential`, `publishCredential` |
+| Dealer's chair | Print card stock, deal cards to players, amend or tear up dealt cards | `createSchema`, `bindCredential`, `issueCredential`, `updateCredential`, `revokeCredential` |
+| Showdown | Read anything handed to you by DID: requests, permission slips, cards, letters, strongboxes | `createResponse`, `verifyResponse`, grants |
+| Books | Calling cards for people you know, bundles of people, and the album | aliases, groups |
+| Album | Pictures, files and notes as cards, on pages | assets |
+| Mail slot | Letters with attachments, and wires through a mailbox | Dmail, DIDComm |
+| Vault | The safe (recovery phrase, backup, wallet check) and strongboxes, opened on the felt | wallet backup and recovery, vaults |
+| Strongbox logins | Password cards: masked, with copy and a generator | vault items (a table convention: an item named `site.login`) |
+| Votes | Call a vote, add voters, cast ballots, post results | polls |
+| Chips | A Lightning rack per identity at the node you're seated at: add, pay, tip | `addLightning`, invoices, `zapLightning` |
+
+You can also move the table to another node, recover a wallet from its recovery phrase at
+sign-in, and keep album cards on the `local` registry of a node that offers one.
+
+## Run it
+
+```bash
+npm install
+cp .env.example .env.local   # optional: point VITE_GATEKEEPER_URL at your own node
+npm run dev                  # http://localhost:4250
+```
+
+`npm run build` type-checks and builds to `dist/`.
+
+## Things to know
+
+- **Chips are real bitcoin** where the node's Lightning runs on mainnet, and the node holds
+  them, not the wallet.
+- **Album cards aren't sealed.** Anyone with a card's DID can read it. Strongboxes are sealed
+  to their key holders.
+- **Pinning a card, taking tips and putting up a mailbox are public.** Each writes to your
+  identity's public record; the table warns before each.
+- The wallet is stored in the browser's local storage, encrypted with your passphrase. Back
+  it up from the safe.
+
+## How the wallet is wired
+
+See `src/wallet.ts`: `DrawbridgeClient` for the node, `WalletWeb` for storage, `CipherWeb`
+for crypto, and `new Keymaster({ gatekeeper, wallet, cipher, passphrase })`. A `Buffer`
+polyfill is loaded first (`src/polyfills.ts`), which Keymaster needs in the browser.

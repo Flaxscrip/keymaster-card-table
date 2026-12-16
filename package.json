@@ -1,0 +1,30 @@
+{
+  "name": "keymaster-card-table",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "A card-table game interface for the Archon Keymaster wallet",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@didcid/cipher": "^0.7.0",
+    "@didcid/clients": "^0.4.0",
+    "@didcid/common": "^0.6.0",
+    "@didcid/keymaster": "^0.9.0",
+    "@types/qrcode": "^1.5.6",
+    "buffer": "^6.0.3",
+    "qrcode": "^1.5.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.4"
+  }
+}

@@ -314,7 +314,7 @@ code.block { display: block; padding: 10px; background: #fffdf6; border: 1px sol
     font-size: 12px;
     padding: 0;
 }
-.dealer-button.on { background: var(--gold); margin-left: 10px; }
+.dealer-button.on { margin-left: 10px; }
 
 /* Dealer's chair */
 .stock { display: flex; align-items: center; gap: 8px; text-align: left; padding: 8px 8px 8px 0; overflow: hidden; }
@@ -872,3 +872,11 @@ button.blue:disabled { opacity: 0.5; }
 .facts code { font-size: 11px; word-break: break-all; }
 
 button.quoted { display: block; width: 100%; text-align: left; border: 0; border-left: 3px solid var(--frame); border-radius: 0; }
+
+/* Dealer's chair: a tall blank card scrolls from its top inside its box instead of being cut off
+   above it, and a crowded Players box scrolls instead of squeezing the blank card */
+.blank-zone { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; overflow-y: auto; padding: 12px 10px; }
+.blank-zone > * { margin: auto; flex: none; }
+.dealer-grid > .zone[aria-label='Players'] { max-height: 34vh; }
+.dealer-grid > .zone[aria-label='Players'] .zone-body { overflow-y: auto; }
+.seats { padding: 4px; }

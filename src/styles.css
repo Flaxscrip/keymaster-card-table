@@ -796,3 +796,20 @@ button.blue:disabled { opacity: 0.5; }
     transform: translateY(-3px);
     box-shadow: 0 6px 0 rgba(0, 0, 0, 0.3), 0 9px 12px rgba(0, 0, 0, 0.3);
 }
+
+/* The empty table: an ace of each suit, at an angle in each corner */
+.corner-cards { position: absolute; inset: 0; pointer-events: none; overflow: hidden; border-radius: inherit; }
+.corner-card { --w: clamp(84px, 13vmin, 132px); position: absolute; width: var(--w); aspect-ratio: 5 / 7; border-radius: calc(var(--w) * 0.07); background: var(--paper); border: 1px solid var(--paper-edge); box-shadow: 0 3px 8px rgba(0, 0, 0, 0.35); color: #2c2c2a; font-size: calc(var(--w) / 7); display: flex; align-items: center; justify-content: center; }
+.corner-card::after { content: ''; position: absolute; inset: 4%; border: 1px solid var(--frame); border-radius: calc(var(--w) * 0.05); }
+.corner-card.heart, .corner-card.diamond { color: var(--red); }
+.corner-card .centre { font-size: 3.2em; line-height: 1; }
+.corner-card .pip { position: absolute; display: flex; flex-direction: column; align-items: center; font-weight: 700; line-height: 1; }
+.corner-card .pip i { font-style: normal; font-size: 0.9em; }
+.corner-card .pip.top { top: 8%; left: 9%; }
+.corner-card .pip.bottom { bottom: 8%; right: 9%; transform: rotate(180deg); }
+.corner-card.tl { top: 7%; left: 5%; transform: rotate(-16deg); }
+.corner-card.tr { top: 7%; right: 5%; transform: rotate(14deg); }
+.corner-card.bl { bottom: 7%; left: 5%; transform: rotate(12deg); }
+.corner-card.br { bottom: 7%; right: 5%; transform: rotate(-15deg); }
+.door-slip { position: relative; z-index: 1; }
+@media (max-width: 720px) { .corner-card { --w: 64px; opacity: 0.9; } .corner-card.tl, .corner-card.tr { top: 2%; } .corner-card.bl, .corner-card.br { bottom: 2%; } }

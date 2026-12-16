@@ -4,6 +4,27 @@ import { GameProvider } from './game';
 import Table from './Table';
 
 // The door: connect to the node, then open or create the wallet.
+// Four aces, one in each corner of the empty table. Decoration only.
+const SUITS = [
+    { mark: '♠', name: 'spade', corner: 'tl' },
+    { mark: '♥', name: 'heart', corner: 'tr' },
+    { mark: '♣', name: 'club', corner: 'bl' },
+    { mark: '♦', name: 'diamond', corner: 'br' },
+];
+function CornerCards() {
+    return (
+        <div className="corner-cards" aria-hidden="true">
+            {SUITS.map(suit => (
+                <div key={suit.name} className={`corner-card ${suit.corner} ${suit.name}`}>
+                    <span className="pip top">A<i>{suit.mark}</i></span>
+                    <span className="centre">{suit.mark}</span>
+                    <span className="pip bottom">A<i>{suit.mark}</i></span>
+                </div>
+            ))}
+        </div>
+    );
+}
+
 export default function App() {
     const [km, setKm] = useState<Keymaster | null>(null);
     const [exists, setExists] = useState<boolean | null>(null);
@@ -84,6 +105,7 @@ export default function App() {
             <div className="room">
                 <div className="rail">
                     <div className="felt door">
+                        <CornerCards />
                         <div className="slip door-slip">
                             <h1>No backup found</h1>
                             <p>The phrase is valid and the wallet now has its keys, but this node holds no backup for it, so the wallet is empty. If you backed up at another node, sit down and move the table there, or try again later.</p>
@@ -99,6 +121,7 @@ export default function App() {
         <div className="room">
             <div className="rail">
                 <div className="felt door">
+                        <CornerCards />
                     <form className="slip door-slip" onSubmit={sitDown}>
                         <h1>Keymaster card table</h1>
                         <p>{recovering

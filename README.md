@@ -4,6 +4,8 @@ An [Archon](https://github.com/archetech/archon) Keymaster wallet you play like 
 Identities, credentials, files, mail, votes and payments are cards, envelopes and chips on a
 casino-felt table. It runs in the browser on a computer or a tablet.
 
+![The sign-in page: a felt table with an ace of each suit in the corners](docs/sign-in.png)
+
 The wallet lives in the browser. The table talks to an Archon node (Drawbridge or
 Gatekeeper) for DID operations, and never uses the node's own Keymaster to sign.
 

@@ -1,6 +1,6 @@
 {
   "name": "keymaster-card-table",
-  "private": true,
+  "license": "MIT",
   "version": "0.1.0",
   "type": "module",
   "description": "A card-table game interface for the Archon Keymaster wallet",

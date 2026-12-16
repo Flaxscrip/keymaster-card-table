@@ -880,3 +880,9 @@ button.quoted { display: block; width: 100%; text-align: left; border: 0; border
 .dealer-grid > .zone[aria-label='Players'] { max-height: 34vh; }
 .dealer-grid > .zone[aria-label='Players'] .zone-body { overflow-y: auto; }
 .seats { padding: 4px; }
+
+/* The blank card's frame belongs to the card face, not to the face plus its Deal button */
+.card.blank { background: transparent; box-shadow: none; border: 0; overflow: visible; }
+.card.blank .face { position: relative; border-radius: 10px; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35); }
+.card.blank .face.credential::after { inset: 6px; }
+.card.blank .blank-fields { padding: 12px 16px 14px; }

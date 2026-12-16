@@ -163,7 +163,11 @@ export default function Showdown() {
                 g.note(`That's a permit ${g.nameOf(giver) || shortDid(giver)} gave to an app. Only they can change it.`);
                 return;
             }
-            if (!data.permits.some(p => p.did === did)) await km.addToOwned(did, mine.did);
+            if (!data.permits.some(p => p.did === did)) {
+                await km.addToOwned(did, mine.did);
+                // Reading doesn't reset the table by itself, so lay the permits out again.
+                await g.refresh();
+            }
             if (mine.current) {
                 g.note('That permit is yours. It is back with your permits.');
                 g.setLift({ kind: 'permit', did });

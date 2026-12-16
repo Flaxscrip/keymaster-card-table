@@ -597,6 +597,9 @@ export function GameProvider({ km, children }: { km: Keymaster; children: ReactN
         setTimeout(() => setNotes(list => list.filter(n => n.id !== id)), bad ? 7000 : 3500);
     }, []);
 
+    // In development only, the wallet is reachable from the console for testing.
+    if (import.meta.env.DEV) (window as any).__km = km;
+
     const refresh = useCallback(async () => {
         try {
             setData(await loadTable(km, avatars.current));

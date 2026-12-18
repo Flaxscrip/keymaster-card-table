@@ -80,6 +80,21 @@ export function PhoneNav({ game }: { game: string }) {
         nav.current?.querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'center' });
     });
 
+    // An album or strongbox opens as a zone of its own. On a phone only one zone
+    // shows, so go to it when it opens, and back to where it was opened from when it closes.
+    const opened = useRef<{ title: string; from?: string } | null>(null);
+    useEffect(() => {
+        const book = zones.find(z => z.el.classList.contains('album'));
+        if (book && opened.current?.title !== book.title) {
+            opened.current = { title: book.title, from: opened.current?.from ?? active?.title };
+            go(book.title);
+        } else if (!book && opened.current) {
+            const from = opened.current.from;
+            opened.current = null;
+            if (from) go(from);
+        }
+    }, [zones]);
+
     // Something elsewhere can ask for a zone: picking a card up shows where it can go.
     useEffect(() => {
         const asked = (e: Event) => go((e as CustomEvent).detail);

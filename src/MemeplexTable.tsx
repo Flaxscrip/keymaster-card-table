@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useGame } from './game';
 import { IdentityFace } from './cards';
 import { Crest, shortDid } from './crest';
-import { anchored, body, CHAINS, everyone, follows, headVersion, isArticle, isBoost, Pressed, pressed, Pub, publication, setFollows, setPressed, thread, timeline } from './memeplexIndex';
+import { activityOf, anchored, body, CHAINS, countsAreSlow, everyone, refreshActivity, follows, headVersion, isArticle, isBoost, Pressed, pressed, Pub, publication, setFollows, setPressed, thread, timeline } from './memeplexIndex';
 
 type Deck = 'following' | 'everyone' | 'yours' | { author: string };
 type Kind = 'posts' | 'articles' | 'papers';
@@ -50,6 +50,42 @@ function useTarget(pub: Pub | null): Pub | null | undefined {
     return target;
 }
 
+// Replies, boosts and likes, as the index counts them now.
+function useActivity(did: string) {
+    const [, redraw] = useState(0);
+    useEffect(() => {
+        const bump = () => redraw(n => n + 1);
+        window.addEventListener('memeplex-activity', bump);
+        return () => window.removeEventListener('memeplex-activity', bump);
+    }, []);
+    return activityOf(did);
+}
+
+// Run a job now and then while the page is in view, and again when it comes back into view.
+function useEvery(seconds: number, job: () => void) {
+    useEffect(() => {
+        const run = () => { if (document.visibilityState === 'visible') job(); };
+        const timer = setInterval(run, seconds * 1000);
+        document.addEventListener('visibilitychange', run);
+        return () => { clearInterval(timer); document.removeEventListener('visibilitychange', run); };
+    }, [seconds, job]);
+}
+
+function Counts({ did, always }: { did: string; always?: boolean }) {
+    const a = useActivity(did);
+    if (!a || (!always && !a.replies && !a.boosts && !a.likes && !a.tags.length)) return null;
+    const some = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+    const show = (n: number, mark: string, one: string, many: string) => (always || n > 0) && <span title={some(n, one, many)}><i aria-hidden="true">{mark}</i> {n}<span className="sr-only"> {n === 1 ? one : many}</span></span>;
+    return (
+        <span className="pub-counts">
+            {show(a.replies, '✎', 'reply', 'replies')}
+            {show(a.boosts, '⇄', 'boost', 'boosts')}
+            {show(a.likes, '♥', 'like', 'likes')}
+            {a.tags.map(t => <span key={t.tag} title={`Tagged ${t.tag} by ${t.count}`}>{t.tag} {t.count}</span>)}
+        </span>
+    );
+}
+
 function Postmark({ pub }: { pub: Pub }) {
     const position = anchored(pub);
     if (!position?.time) return <span className="postmark waiting">Ink drying</span>;
@@ -74,6 +110,7 @@ function PubCard({ pub, waiting }: { pub: Pub; waiting?: boolean }) {
             <span className="byline"><Crest did={m.author} size={22} /> {author}</span>
             {m.title && <strong>{m.title}</strong>}
             <span className="text">{boost && passed === null ? "This node's index doesn't show the post this passes along." : m.title ? (m.subtitle || m.summary || shown.preview?.excerpt || '') : plain(m.text)}</span>
+            {!waiting && <Counts did={shown.did} />}
             <span className="foot">
                 {waiting ? <span className="postmark waiting">Ink drying</span> : <Postmark pub={shown} />}
                 <span>{m.kind === 'paper' ? 'Paper' : m.kind === 'reply' ? 'Reply' : m.title ? 'Article' : m.target ? 'Quote' : 'Post'}</span>
@@ -111,24 +148,30 @@ export default function MemeplexTable() {
     }, []);
 
     const deckKey = typeof deck === 'string' ? deck : deck.author;
-    const load = useCallback(async () => {
-        setProblem('');
+    const load = useCallback(async (quiet?: boolean) => {
+        if (!quiet) setProblem('');
         try {
             const list = deck === 'everyone' ? await everyone()
                 : deck === 'yours' ? await timeline(mine ? [mine] : [])
                 : deck === 'following' ? await timeline([...(mine ? [mine] : []), ...follows(mine)])
                 : await timeline([deck.author]);
             setPubs(list);
+            // A boost's card shows the post it passes along, so that is the one to count for.
+            refreshActivity(list.map(pub => isBoost(pub) ? pub.memeplex.target : pub.did)).catch(() => undefined);
             // What the index now shows is no longer waiting.
             const still = pressed(mine).filter(p => !list.some(pub => pub.did === p.did));
             if (mine && still.length !== pressed(mine).length && (deck === 'yours' || deck === 'following')) setPressed(mine, still);
         } catch (error: any) {
+            if (quiet) return;
             setPubs([]);
             setProblem(error.status === 404 ? "This node doesn't offer a Memeplex index." : String(error.message || error));
         }
     }, [deckKey, mine, g.node]);
 
     useEffect(() => { setPubs(null); load(); }, [load, tick]);
+    // Keep the spread current without clearing it: new posts and new counts just arrive.
+    const again = useCallback(() => { load(true); }, [load]);
+    useEvery(countsAreSlow() ? 300 : 60, again);
 
     const shown = (pubs || []).filter(pub =>
         kind === 'papers' ? pub.memeplex.kind === 'paper'
@@ -261,9 +304,22 @@ export function PubSlip({ did }: { did: string }) {
             const cid = found.memeplex.content?.cid;
             if (cid) body(cid).then(t => live && setText(t), () => live && setText(''));
         }, error => live && setProblem(error.status === 404 ? "The index doesn't show this as a publication. It may not be anchored yet." : String(error.message || error)));
-        thread(did).then(list => live && setReplies(list), () => undefined);
         return () => { live = false; };
     }, [did]);
+
+    // Its replies and counts, read again while it is held up.
+    const [checking, setChecking] = useState(false);
+    const check = useCallback(async () => {
+        setChecking(true);
+        await Promise.all([
+            thread(did).then(setReplies, () => undefined),
+            refreshActivity([did]).catch(() => undefined),
+            publication(did).then(found => setPub(was => was && JSON.stringify(was) === JSON.stringify(found) ? was : found), () => undefined),
+        ]);
+        setChecking(false);
+    }, [did]);
+    useEffect(() => { setReplies([]); check(); }, [check]);
+    useEvery(30, check);
 
     if (problem) return <div className="slip press-slip"><p className="problem">{problem}</p><div className="row end"><button onClick={() => g.setLift(null)}>Put down</button></div></div>;
     if (!pub) return <div className="slip press-slip"><p className="hint">Picking it up…</p></div>;
@@ -293,6 +349,7 @@ export function PubSlip({ did }: { did: string }) {
                     {m.kind === 'post' && m.target && (quoted
                         ? <button className="quoted" onClick={() => g.setLift({ kind: 'pub', did: quoted.did })}><strong>{quotedAuthor}</strong> {quoted.memeplex.title || plain(quoted.memeplex.text)}</button>
                         : quoted === null && <p className="hint">It quotes a post this node's index doesn't show as published.</p>)}
+                    <div className="row wrap"><Counts did={did} always /><button className="link" onClick={check} disabled={checking}>{checking ? 'Checking…' : 'Check again'}</button></div>
                     <div className="row"><Postmark pub={pub} /><span className="hint">{m.grant ? 'Published by an app under a grant from the author' : "Signed with the author's own key"}</span></div>
                     {replies.length > 0 && (
                         <ul className="thread">

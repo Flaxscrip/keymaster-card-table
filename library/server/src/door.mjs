@@ -809,10 +809,10 @@ export async function createDoor(config) {
             const made = await think(
                 'You are the librarian of a private library. Answer the question using only the catalogue entries given, which are the closest matches. '
                 + 'Name the works that answer it by title (never by entry number), and say briefly why. If none of them fits, say so plainly. You have catalogue entries, not the full text, '
-                + 'so do not invent details from inside the works. Keep the answer to a few sentences. In "used", give the numbers of the entries your answer relies on. Reply in JSON.',
+                + 'so do not invent details from inside the works. Keep the answer to a few sentences. Never mention entry numbers in the answer. In "used", give the numbers of the entries your answer relies on, or an empty list if none of them answers the question. Reply in JSON.',
                 `Question: ${question}\n\nCatalogue entries:\n${listed}`, ANSWER);
             const used = [...new Set((Array.isArray(made.used) ? made.used : []).filter(n => Number.isInteger(n) && n >= 1 && n <= ranked.length))].map(n => ranked[n - 1].item.file.cid);
-            res.json({ answer: String(made.answer || '').replace(/\s*\[\d+\]/g, '').replace(/\s+/g, ' ').trim().slice(0, 2000), used, hits: ranked.map(hit => hit.item.file.cid) });
+            res.json({ answer: String(made.answer || '').replace(/\s*[\[(]\d+[\])]/g, '').replace(/\s*These entries are [\d, and]+\./i, '').replace(/\s+/g, ' ').trim().slice(0, 2000), used, hits: ranked.map(hit => hit.item.file.cid) });
         } catch (error) {
             fail(res, 502, /timeout|aborted/i.test(String(error?.message)) ? 'The model took too long. Try again.' : String(error?.message || error));
         }

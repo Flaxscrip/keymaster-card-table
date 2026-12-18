@@ -10,7 +10,7 @@ import { useGame } from './game';
 import { Crest, shortDid } from './crest';
 import { useAuthor } from './MemeplexTable';
 import { Tile, drop } from './CardRoom';
-import { touch } from './hold';
+import { hold, touch } from './hold';
 import { doorKeymaster } from './wallet';
 import { sleeveFiles } from './Album';
 import type { Keymaster } from './wallet';
@@ -266,7 +266,7 @@ const size = (bytes: number) => bytes > 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` :
 function ItemCard({ item, movable, cited }: { item: LibItem; movable: boolean; cited?: boolean }) {
     const g = useGame();
     return (
-        <Tile className={`lib-card ${item.file?.type === 'application/pdf' ? 'page' : ''} ${cited ? 'cited' : ''}`} label={item.title} onClick={() => g.setLift({ kind: 'libItem', did: item.did })}
+        <Tile className={`lib-card ${item.file?.type === 'application/pdf' ? 'page' : ''} ${cited ? 'cited' : ''}`} label={item.title} tapOpens onClick={() => g.setLift({ kind: 'libItem', did: item.did })}
             drag={movable ? { type: 'item', value: item.did, zone: 'The spread' } : undefined}>
             <div className="lib-art">
                 <Preview item={item} />
@@ -396,7 +396,7 @@ export default function LibraryTable() {
                                         <small>{lib.asked.question}</small>
                                         <p>{lib.asked.answer}</p>
                                         <div className="row wrap">
-                                            <small>Answered from the index by {lib.cataloguing.model}, not from the full text. Gold-edged cards are the ones it relied on.</small>
+                                            <small>Answered from the index of the whole library by {lib.cataloguing.model}, not from the full text. Gold-edged cards are the ones it relied on.</small>
                                             <button className="felt-link" onClick={() => { show({}); setQuestion(''); }}>Clear</button>
                                         </div>
                                     </div>
@@ -406,7 +406,8 @@ export default function LibraryTable() {
                                         <button className={view === 'folder' && !lib.folder ? 'on' : ''} onClick={() => go('')} {...drop(canAdd && ['item', 'folder'], moveTo(''))}>Library</button>
                                         {(view === 'index' || view === 'category') && <span>▸ <button className={view === 'index' ? 'on' : ''} onClick={() => show({ byIndex: true })}>Index</button></span>}
                                         {view === 'category' && <span>▸ <button className="on">{lib.category}</button></span>}
-                                        {view !== 'index' && view !== 'category' && steps.map(path => (
+                                        {view === 'asked' && <span>▸ <button className="on">Answer, from every folder</button></span>}
+                                        {view !== 'index' && view !== 'category' && view !== 'asked' && steps.map(path => (
                                             <span key={path}>▸ <button className={view === 'folder' && path === lib.folder ? 'on' : ''} onClick={() => go(path)} {...drop(canAdd && ['item', 'folder'], moveTo(path))}>{lastOf(path)}</button></span>
                                         ))}
                                     </nav>
@@ -676,6 +677,9 @@ export function LibItemSlip({ did }: { did: string }) {
                 {link && item.file?.type === 'application/pdf' && <a className="button" href={link} target="_blank" rel="noreferrer">Open</a>}
                 {link && <a className="button" href={`${link}`} download={item.file?.name || item.title} target="_blank" rel="noreferrer">Save a copy</a>}
                 {link && g.data.me && <button onClick={publish}>Copy to my album</button>}
+                {touch && (mine || atLeast(lib.session?.level, 'moderator')) && (
+                    <button onClick={() => { g.setLift(null); hold({ type: 'item', value: item.did, zone: 'The spread', label: item.title }); }}>Pick up to move</button>
+                )}
                 {(mine || atLeast(lib.session?.level, 'admin')) && <button className="danger" onClick={remove}>{mine ? 'Remove' : 'Take off the shelf'}</button>}
                 <button onClick={() => g.setLift(null)}>Put down</button>
             </div>

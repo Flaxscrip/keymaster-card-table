@@ -13,6 +13,42 @@ export const DEFAULT_URL = import.meta.env.VITE_GATEKEEPER_URL || 'https://archo
 
 const gatekeeper = new DrawbridgeClient();
 export const cipher = new CipherWeb();
+
+// ---- Reading a DID once per table load ----
+// Setting the table asks Keymaster for groups, schemas, permits, mail and so
+// on, and each of those walks every DID the identity owns and resolves it
+// again, one after another. While a load is running, an answer from the node
+// is kept in memory and reused, and two requests for the same DID share one
+// call. Nothing is kept once the load ends, nothing is written to storage, and
+// any write through this client (a new DID, an update, a revocation) drops
+// what is held, so a signature is never made over an old copy.
+const reads = new Map<string, Promise<any>>();
+let loads = 0;
+{
+    const client = gatekeeper as any;
+    const resolve = client.resolveDID.bind(client);
+    client.resolveDID = (did: string, options?: unknown) => {
+        if (!loads) return resolve(did, options);
+        const key = `${did} ${options ? JSON.stringify(options) : ''}`;
+        if (!reads.has(key)) reads.set(key, resolve(did, options));
+        // Each caller gets its own copy: Keymaster changes the documents it is given.
+        return reads.get(key)!.then(doc => structuredClone(doc));
+    };
+    for (const write of ['createDID', 'updateDID', 'deleteDID']) {
+        const send = client[write].bind(client);
+        client[write] = async (...args: unknown[]) => {
+            reads.clear();
+            try { return await send(...args); } finally { reads.clear(); }
+        };
+    }
+}
+export async function readingOnce<T>(job: () => Promise<T>): Promise<T> {
+    loads++;
+    try { return await job(); } finally { if (--loads === 0) reads.clear(); }
+}
+// Ask for many DIDs at once, so the walks that follow find them already read.
+export const readAhead = (dids: string[]) => Promise.all([...new Set(dids)].map(did => (gatekeeper as any).resolveDID(did).catch(() => null)));
+
 const walletStore = new WalletWeb();
 
 export function nodeUrl(): string {
@@ -61,6 +97,7 @@ export async function switchNode(address: string): Promise<void> {
         throw new Error("That isn't a node address.");
     }
     const previous = nodeUrl();
+    reads.clear();
     await gatekeeper.connect({ url });
     try {
         await gatekeeper.listRegistries();

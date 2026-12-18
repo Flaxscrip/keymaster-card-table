@@ -851,6 +851,12 @@ button.blue:disabled { opacity: 0.5; }
 .pub-card .text { flex: 1; min-height: 0; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
 .pub-card .foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 10px; color: var(--ink-soft); padding-right: 16px; }
 .postmark { display: inline-block; padding: 1px 8px; border: 1px solid var(--red); border-radius: 99px; color: var(--red); font-size: 10px; transform: rotate(-3deg); white-space: nowrap; }
+.pub-counts { display: flex; flex-wrap: wrap; gap: 3px 10px; font-size: 11px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.pub-counts i { font-style: normal; color: var(--red); }
+.pub-card .pub-counts { padding-right: 16px; }
+.press-slip .pub-counts { font-size: 13px; gap: 4px 16px; }
+.press-slip button.link { min-height: 0; padding: 1px 9px; border-radius: 99px; background: transparent; border: 1px solid var(--paper-edge); color: var(--ink-soft); font-size: 12px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .postmark.waiting { border-style: dashed; border-color: var(--ink-soft); color: var(--ink-soft); transform: none; }
 .author-shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 9px; flex: 1; min-height: 0; align-content: start; padding: 4px 7px 8px 4px; }
 .author-shelf > * { min-height: 0; aspect-ratio: 5 / 7; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 8px 6px; border-radius: 7px; font-size: 11px; text-align: center; }
@@ -1090,7 +1096,10 @@ body[data-held='item'] [data-accepts~='item'] { outline: 3px solid #f6dc8f; outl
 .lib-peek.n3 i:nth-child(3) { transform: translateX(12px) rotate(9deg); }
 
 /* The index and the Ask box. */
-.lib-ask { padding: 0 4px; }
+.lib-ask { padding: 0 4px; margin-bottom: 8px; }
+.lib-answer { margin-bottom: 10px !important; }
+.lib-bar { margin: 4px 0 6px; }
+.lib-folder-acts, .lib-folder-form { margin-bottom: 4px; }
 .lib-answer { margin: 0 4px; padding: 10px 14px; border-radius: 8px; background: var(--paper); color: var(--ink); border: 1px solid var(--paper-edge); box-shadow: inset 0 0 0 3px var(--paper), inset 0 0 0 4px var(--frame); display: flex; flex-direction: column; gap: 6px; }
 .lib-answer p { margin: 0; font-size: 15px; line-height: 1.45; }
 .lib-answer small { color: var(--ink-soft); font-size: 12px; }

@@ -2,7 +2,7 @@
 // zone needs: run an action, show a note, lift a card, ask before a discard.
 import { createContext, ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { Keymaster } from './wallet';
-import { fetchData, nodeUrl, switchNode } from './wallet';
+import { fetchData, nodeUrl, readAhead, readingOnce, switchNode } from './wallet';
 import { collectWires, loadWires, mailboxOf, takesTips, Wire } from './wires';
 
 export interface IdCard {
@@ -314,7 +314,20 @@ function errorText(error: any): string {
     return error?.error || error?.message || String(error);
 }
 
-async function loadTable(km: Keymaster, avatars: Map<string, string>): Promise<TableData> {
+const loadTable = (km: Keymaster, avatars: Map<string, string>) => readingOnce(async () => {
+    // Every DID the wallet knows of, asked for together before Keymaster walks them one by one.
+    try {
+        const wallet = await km.loadWallet() as any;
+        const mine = wallet.ids?.[wallet.current] || {};
+        await readAhead([
+            ...Object.values(wallet.ids || {}).map((id: any) => id.did),
+            ...(mine.owned || []), ...(mine.held || []), ...Object.values(wallet.aliases || wallet.names || {}) as string[],
+        ].filter(did => typeof did === 'string'));
+    } catch { /* the load below reads whatever this could not */ }
+    return setTable(km, avatars);
+});
+
+async function setTable(km: Keymaster, avatars: Map<string, string>): Promise<TableData> {
     const docs = new Map<string, Promise<any>>();
     const resolve = (did: string) => {
         if (!docs.has(did)) {
@@ -367,6 +380,17 @@ async function loadTable(km: Keymaster, avatars: Map<string, string>): Promise<T
         };
     }));
     const me = ids.find(id => id.current);
+
+    // The slow, separate readings (mail is decrypted letter by letter) start
+    // now and are collected further down, so they run alongside the rest.
+    const soon = <T,>(job: () => Promise<T>, none: T): Promise<T> => me ? job().catch(() => none) : Promise.resolve(none);
+    const mailSoon = soon(() => km.listDmail(), {} as Record<string, any>);
+    const issuedSoon = soon(() => km.listIssued(), [] as string[]);
+    const wiresSoon = soon(() => loadWires(km, me!.did), [] as Awaited<ReturnType<typeof loadWires>>);
+    const chipsSoon: Promise<TableData['chips']> = !me ? Promise.resolve(null) : km.getLightningBalance().then(
+        ({ balance }) => ({ open: true, balance, tips: !!me.tips }),
+        // No rack yet is different from a node that offers none.
+        (error: any) => /No Lightning wallet configured/i.test(String(error?.message || error)) ? { open: false, balance: 0, tips: false } : null);
 
     const names: Record<string, string> = {};
     for (const id of ids) names[id.did] = id.name;
@@ -498,7 +522,7 @@ async function loadTable(km: Keymaster, avatars: Map<string, string>): Promise<T
             // First visit: nothing in the hand is news.
             localStorage.setItem(SEEN_KEY, JSON.stringify(heldDids));
         }
-        const issuedDids = await km.listIssued().catch(() => [] as string[]);
+        const issuedDids = await issuedSoon;
         dealt = (await Promise.all(issuedDids.map(toCard))).filter(Boolean) as CredCard[];
         dealt.sort((a, b) => (b.vc.validFrom || '').localeCompare(a.vc.validFrom || ''));
     }
@@ -529,7 +553,7 @@ async function loadTable(km: Keymaster, avatars: Map<string, string>): Promise<T
 
     let letters: Letter[] = [];
     if (me) {
-        const mail = await km.listDmail().catch(() => ({} as Record<string, any>));
+        const mail = await mailSoon;
         letters = Object.entries(mail).map(([did, item]: [string, any]) => ({
             did,
             subject: item.message.subject,
@@ -544,18 +568,9 @@ async function loadTable(km: Keymaster, avatars: Map<string, string>): Promise<T
         letters.sort((a, b) => b.date.localeCompare(a.date));
     }
 
-    const wires = me ? await loadWires(km, me.did) : [];
+    const wires = await wiresSoon;
 
-    let chips: TableData['chips'] = null;
-    if (me) {
-        try {
-            const { balance } = await km.getLightningBalance();
-            chips = { open: true, balance, tips: !!me.tips };
-        } catch (error: any) {
-            // No rack yet is different from a node that offers none.
-            if (/No Lightning wallet configured/i.test(String(error?.message || error))) chips = { open: false, balance: 0, tips: false };
-        }
-    }
+    const chips = await chipsSoon;
 
     return { ids, me, hand, contacts, bundles, stock, dealt, permits, assets, letters, wires, boxes, votes, rooms, roomGroups, chips, registries, names };
 }

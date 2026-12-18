@@ -281,9 +281,11 @@ export function drop(accepts: string[] | false, take: (type: string, value: stri
 }
 
 // A card on the felt: tap it, drag it, or drop something on it.
-export function Tile({ className, label, onClick, drag, accepts, onTake, children }: {
+export function Tile({ className, label, onClick, drag, accepts, onTake, tapOpens, children }: {
     className: string; label: string; onClick?: () => void; drag?: { type: string; value: string; zone?: string };
     accepts?: string[] | false; onTake?: (type: string, value: string) => void; children: React.ReactNode;
+    // A card whose first use is to be looked at: a tap opens it, and it is picked up from there.
+    tapOpens?: boolean;
 }) {
     return (
         <div
@@ -293,7 +295,7 @@ export function Tile({ className, label, onClick, drag, accepts, onTake, childre
             aria-label={label}
             onClick={() => {
                 // On a touch screen a tap picks a movable card up; the holding bar can still open it.
-                if (touch && drag) {
+                if (touch && drag && !(tapOpens && onClick)) {
                     const held = holding();
                     hold(held?.type === drag.type && held.value === drag.value ? null : { type: drag.type, value: drag.value, zone: drag.zone, label, open: onClick });
                 } else onClick?.();

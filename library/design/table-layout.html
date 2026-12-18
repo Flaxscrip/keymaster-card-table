@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Library: table layout sketch</title>
+<style>
+body{margin:0;padding:12px;background:#12261b;font-family:system-ui,sans-serif}
+.felt{background:#1f5c3f;border:6px solid #5a3a22;border-radius:16px;padding:12px;display:grid;gap:10px;max-width:900px;margin:auto;grid-template-columns:minmax(0,1fr) minmax(0,2.3fr) minmax(0,1.1fr);grid-template-areas:"shelves spread stacks" "shelves spread intake" "access player seat";color:#f1e9cf;font-size:12px}
+@media (max-width:640px){.felt{grid-template-columns:1fr;grid-template-areas:"shelves" "spread" "player" "stacks" "intake" "access" "seat"}}
+.z{border:1px dashed rgba(241,233,207,.5);border-radius:10px;padding:8px;min-height:60px}
+.z b{display:block;font-weight:600;font-size:13px;margin-bottom:6px}
+.z small{font-size:11px;color:#cfe3d4}
+.c{background:#f6efd9;color:#4a3320;border-radius:6px;box-shadow:inset 0 0 0 3px #f6efd9,inset 0 0 0 4px #8a6a4a,0 2px 4px rgba(0,0,0,.3);width:58px;height:80px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:11px;text-align:center;flex:none}
+.c span{font-size:20px}
+.row{display:flex;flex-wrap:wrap}
+.ov .c{margin-right:-16px;margin-bottom:6px}
+.back{background:repeating-linear-gradient(45deg,#7a2323 0 6px,#6a1d1d 6px 12px);color:#f1e9cf;box-shadow:inset 0 0 0 3px #f1e9cf}
+.deck{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.deck .c{width:40px;height:54px}
+.chip{display:inline-block;border:1px solid #f1e9cf;border-radius:999px;padding:1px 8px;font-size:11px;margin:0 4px 4px 0}
+.new{background:transparent;color:#f1e9cf;box-shadow:inset 0 0 0 1px #f1e9cf}
+.bar{flex:1;height:4px;background:rgba(241,233,207,.35);border-radius:2px}
+.bar div{width:35%;height:4px;background:#d9b65a;border-radius:2px}
+</style>
+</head>
+<body>
+<div class="felt">
+  <div class="z" style="grid-area:shelves"><b>Shelves</b>
+    <div class="deck"><div class="c"><span>▣</span></div><div>Albums<br><small>1,240 photos</small></div></div>
+    <div class="deck"><div class="c"><span>▶</span></div><div>Reels<br><small>86 films</small></div></div>
+    <div class="deck"><div class="c"><span>♪</span></div><div>Records<br><small>312 tracks</small></div></div>
+    <div class="deck"><div class="c"><span>▤</span></div><div>Files<br><small>57 files</small></div></div>
+  </div>
+  <div class="z" style="grid-area:spread"><b>The spread <small>· Albums · Summer 2025 · by date</small></b>
+    <div><span class="chip">Find</span><span class="chip">Timeline</span><span class="chip">Tags</span><span class="chip">Who added</span></div>
+    <div class="row ov">
+      <div class="c"><span>▣</span>Beach</div><div class="c"><span>▣</span>Picnic</div><div class="c"><span>▣</span>Grandma</div><div class="c"><span>▶</span>Kite</div><div class="c"><span>▣</span>Sunset</div><div class="c"><span>▣</span>Boat</div><div class="c"><span>▣</span>Campfire</div><div class="c back">◆</div><div class="c back">◆</div>
+    </div>
+    <small>Click a card to lift it: full view, details, turn over for its signed history.</small>
+  </div>
+  <div class="z" style="grid-area:stacks"><b>Collections</b>
+    <div class="row ov"><div class="c">Summer 2025</div><div class="c">Kids</div><div class="c">Road trips</div><div class="c new">+ New</div></div>
+    <small>Drag cards from the spread onto a stack.</small>
+  </div>
+  <div class="z" style="grid-area:intake"><b>Intake tray</b>
+    <div class="row" style="gap:6px"><div class="c back" style="width:40px;height:54px">◆</div><div class="c back" style="width:40px;height:54px">◆</div></div>
+    <small>Drop files here. Face down while they upload.</small>
+  </div>
+  <div class="z" style="grid-area:access"><b>Access</b>
+    <span class="chip">Private Club</span><br><small>Members view · Moderators add · Admins manage</small>
+  </div>
+  <div class="z" style="grid-area:player"><b>Now playing</b>
+    <div style="display:flex;align-items:center;gap:10px"><span style="font-size:18px">▶</span><div class="bar"><div></div></div><small>Kite · 0:42</small></div>
+  </div>
+  <div class="z" style="grid-area:seat"><b>Your seat</b>
+    <span class="chip">Moderator</span> <small>on the private node</small>
+  </div>
+</div>
+</body>
+</html>

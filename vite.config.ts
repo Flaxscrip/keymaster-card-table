@@ -6,5 +6,6 @@ export default defineConfig({
     define: { global: 'globalThis' },
     resolve: { alias: { buffer: 'buffer' } },
     optimizeDeps: { include: ['buffer'] },
-    server: { host: true, port: 4250 },
+    // Reachable from other devices on the home network, by address or by .local name.
+    server: { host: true, port: 4250, allowedHosts: ['.local'] },
 });

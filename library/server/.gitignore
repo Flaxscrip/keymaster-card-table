@@ -1,0 +1,5 @@
+node_modules
+.env
+door-state.json
+door.log
+door-index.json

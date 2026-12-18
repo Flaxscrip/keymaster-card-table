@@ -1,0 +1,53 @@
+# A private Archon node for the Library: a gatekeeper and an IPFS that are
+# joined to nothing. There is no hyperswarm mediator, so no operation leaves;
+# IPFS has a swarm key and no bootstrap peers, so no file leaves either.
+# Only the door (../server) is meant to be reachable from outside.
+name: library-private
+
+services:
+  ipfs:
+    image: ipfs/kubo:v0.43.1
+    environment:
+      # Refuse any peer that doesn't hold the swarm key.
+      LIBP2P_FORCE_PNET: "1"
+    volumes:
+      - ./data/ipfs:/data/ipfs
+      - ./swarm.key:/data/ipfs/swarm.key:ro
+      - ./ipfs-private.sh:/container-init.d/001-private.sh:ro
+    # No ports: nothing outside this compose network talks to IPFS.
+    healthcheck:
+      test: ["CMD-SHELL", "wget --post-data='' -qO- http://127.0.0.1:5001/api/v0/version >/dev/null"]
+      interval: 30s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  redis:
+    image: redis:8.0.4-alpine
+    command: redis-server --appendonly yes
+    volumes:
+      - ./data/redis:/data
+
+  gatekeeper:
+    image: ghcr.io/archetech/gatekeeper-ts:${ARCHON_VERSION:-latest}
+    environment:
+      ARCHON_GATEKEEPER_PORT: 4224
+      ARCHON_GATEKEEPER_DB: redis
+      ARCHON_REDIS_URL: redis://redis:6379
+      ARCHON_IPFS_URL: http://ipfs:5001/api/v0
+      # Items are filed on the local registry, which a gatekeeper never passes on.
+      ARCHON_GATEKEEPER_REGISTRIES: local
+      ARCHON_GATEKEEPER_UPLOAD_LIMIT: ${LIBRARY_UPLOAD_LIMIT:-10mb}
+      # A gatekeeper asks an outside resolver about DIDs of other methods
+      # (did:web and so on). Leaving this empty brings back the public default,
+      # so point it at nothing.
+      ARCHON_GATEKEEPER_FALLBACK_URL: http://127.0.0.1:9
+      ARCHON_ADMIN_API_KEY: ${ARCHON_ADMIN_API_KEY:?set ARCHON_ADMIN_API_KEY in .env}
+    depends_on:
+      ipfs:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    # Reachable from this machine only. The door is the way in.
+    ports:
+      - 127.0.0.1:${LIBRARY_GATEKEEPER_PORT:-4324}:4224

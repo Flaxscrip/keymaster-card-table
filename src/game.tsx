@@ -196,6 +196,7 @@ export const GAMES = [
     { id: 'wallet', name: 'Wallet' },
     { id: 'memeplex', name: 'Memeplex' },
     { id: 'room', name: 'Card Rooms' },
+    { id: 'library', name: 'Library' },
 ] as const;
 export type GameId = typeof GAMES[number]['id'];
 
@@ -240,6 +241,7 @@ export type Lift =
     | { kind: 'placeGroup'; room: string }
     | { kind: 'roomSetup'; room: string }
     | { kind: 'checkRank'; room: string }
+    | { kind: 'libItem'; did: string }
     | { kind: 'rack' }
     | { kind: 'addChips' }
     | { kind: 'payChips' }
@@ -611,6 +613,7 @@ export function GameProvider({ km, children }: { km: Keymaster; children: ReactN
     }, [km, note]);
 
     useEffect(() => {
+        if (import.meta.env.DEV) (window as any).__refresh = refresh;
         refresh();
     }, [refresh]);
 

@@ -7,6 +7,7 @@
 // seats and removes people in their group without the owner, and the owner
 // revokes all of them by taking the one group out.
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { hold, holding, touch } from './hold';
 import { useGame, Room } from './game';
 import { IdentityFace } from './cards';
 import { Crest, shortDid } from './crest';
@@ -252,10 +253,23 @@ function FaceDown({ label, small }: { label: string; small?: boolean }) {
 // ---- Dragging on the felt ----
 // Drop targets sit inside one another (a member in a group in a level), so a
 // target that takes a card keeps it from the ones around it.
-function drop(accepts: string[] | false, take: (type: string, value: string) => void) {
+export function drop(accepts: string[] | false, take: (type: string, value: string) => void) {
     if (!accepts) return {};
     const match = (e: React.DragEvent) => accepts.find(type => e.dataTransfer.types.includes(`card/${type}`));
     return {
+        // A card picked up with a tap (see hold.ts) is put down with a tap on any of these.
+        'data-accepts': accepts.join(' '),
+        onClickCapture: (e: React.MouseEvent) => {
+            const held = holding();
+            if (!held || !accepts.includes(held.type)) return;
+            // The innermost place that takes the card gets it.
+            const inner = (e.target as HTMLElement).closest(`[data-accepts~="${held.type}"]`);
+            if (inner !== e.currentTarget) return;
+            e.stopPropagation();
+            e.preventDefault();
+            hold(null);
+            take(held.type, held.value);
+        },
         onDragOver: (e: React.DragEvent) => { if (match(e)) { e.preventDefault(); e.stopPropagation(); e.currentTarget.classList.add('drop-ready'); } },
         onDragLeave: (e: React.DragEvent) => e.currentTarget.classList.remove('drop-ready'),
         onDrop: (e: React.DragEvent) => {
@@ -267,17 +281,23 @@ function drop(accepts: string[] | false, take: (type: string, value: string) => 
 }
 
 // A card on the felt: tap it, drag it, or drop something on it.
-function Tile({ className, label, onClick, drag, accepts, onTake, children }: {
-    className: string; label: string; onClick?: () => void; drag?: { type: string; value: string };
+export function Tile({ className, label, onClick, drag, accepts, onTake, children }: {
+    className: string; label: string; onClick?: () => void; drag?: { type: string; value: string; zone?: string };
     accepts?: string[] | false; onTake?: (type: string, value: string) => void; children: React.ReactNode;
 }) {
     return (
         <div
             className={`tile ${className} ${drag ? 'draggable' : ''}`}
-            role={onClick ? 'button' : undefined}
-            tabIndex={onClick ? 0 : undefined}
+            role={onClick || drag ? 'button' : undefined}
+            tabIndex={onClick || drag ? 0 : undefined}
             aria-label={label}
-            onClick={onClick}
+            onClick={() => {
+                // On a touch screen a tap picks a movable card up; the holding bar can still open it.
+                if (touch && drag) {
+                    const held = holding();
+                    hold(held?.type === drag.type && held.value === drag.value ? null : { type: drag.type, value: drag.value, zone: drag.zone, label, open: onClick });
+                } else onClick?.();
+            }}
             onKeyDown={e => { if (onClick && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onClick(); } }}
             draggable={!!drag}
             onDragStart={drag ? e => { e.stopPropagation(); e.dataTransfer.setData(`card/${drag.type}`, drag.value); e.dataTransfer.effectAllowed = 'move'; } : undefined}

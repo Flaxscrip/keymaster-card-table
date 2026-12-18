@@ -1,6 +1,7 @@
 // The wallet wiring, following Archon's own react-wallet: one node URL, a
 // browser wallet store, and a Keymaster built from the passphrase.
 import DrawbridgeClient from '@didcid/clients/drawbridge';
+import GatekeeperClient from '@didcid/clients/gatekeeper';
 import Keymaster from '@didcid/keymaster';
 import WalletWeb from '@didcid/keymaster/wallet/web';
 import CipherWeb from '@didcid/cipher/web';
@@ -77,7 +78,20 @@ export async function hasWallet(): Promise<boolean> {
 
 // `create` is the first-run flow only. Opening an existing wallet never mints
 // a replacement: a wrong passphrase must fail, not start a new wallet.
+// The Library keeps its items on a private node behind a door. This is the same
+// wallet with a second Keymaster that talks to that node through the door, so
+// the wallet itself signs what it files there. The passphrase is the one the
+// open wallet already holds in memory.
+let opened = '';
+export async function doorKeymaster(url: string, token: string): Promise<Keymaster> {
+    const door = new GatekeeperClient();
+    door.addCustomHeader('authorization', `Bearer ${token}`);
+    await door.connect({ url });
+    return new Keymaster({ gatekeeper: door, wallet: walletStore, cipher, passphrase: opened });
+}
+
 export async function openWallet(passphrase: string, create: boolean): Promise<Keymaster> {
+    opened = passphrase;
     const keymaster = new Keymaster({ gatekeeper, wallet: walletStore, cipher, passphrase });
     await (create ? keymaster.loadOrCreateWallet() : keymaster.loadWallet());
     return keymaster;
@@ -87,6 +101,7 @@ export async function openWallet(passphrase: string, create: boolean): Promise<K
 // the identities and cards come back only if the wallet was backed up to the
 // network. This replaces whatever wallet is in this browser.
 export async function recoverFromPhrase(phrase: string, passphrase: string): Promise<{ keymaster: Keymaster; found: number }> {
+    opened = passphrase;
     const keymaster = new Keymaster({ gatekeeper, wallet: walletStore, cipher, passphrase });
     await keymaster.newWallet(phrase.trim().toLowerCase().split(/\s+/).join(' '), true);
     await keymaster.recoverWallet();

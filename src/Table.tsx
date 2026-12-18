@@ -18,6 +18,8 @@ import MemeplexTable, { FollowSlip, PubSlip, WritePubSlip } from './MemeplexTabl
 import { CallVoteSlip, VoteSlip, Votes } from './Votes';
 import ChipsZone, { AddChipsSlip, PayChipsSlip, RackSlip, TipSlip } from './Chips';
 import Showdown, { PermitSlip, Permits } from './Showdown';
+import { HoldingBar, PhoneNav, usePhone } from './phone';
+import LibraryTable, { LibItemSlip } from './Library';
 
 export function Zone({ area, title, hint, children, closed, extra }: {
     area: string; title: string; hint?: string; children?: ReactNode; closed?: boolean; extra?: Record<string, unknown>;
@@ -33,12 +35,13 @@ export function Zone({ area, title, hint, children, closed, extra }: {
 export default function Table() {
     const g = useGame();
     const { data, dealer, loading } = g;
+    const phone = usePhone();
 
     return (
-        <div className="room">
+        <div className={`room ${phone ? 'phone' : ''}`}>
             <div className="rail">
                 <div className={`felt ${dealer && g.play === 'wallet' ? 'dealer' : 'player'}`}>
-                    {loading ? <p className="felt-note">Setting the table…</p> : g.play === 'memeplex' ? <MemeplexTable /> : g.play === 'room' ? <CardRoomTable /> : dealer ? <Dealer /> : <PlayerSide />}
+                    {loading ? <p className="felt-note">Setting the table…</p> : g.play === 'memeplex' ? <MemeplexTable /> : g.play === 'room' ? <CardRoomTable /> : g.play === 'library' ? <LibraryTable /> : dealer ? <Dealer /> : <PlayerSide />}
                     <div className="game-plate" role="tablist" aria-label="Game">
                         {GAMES.map(game => (
                             <button key={game.id} role="tab" aria-selected={g.play === game.id} className={g.play === game.id ? 'on' : ''} onClick={() => g.setPlay(game.id)}>{game.name}</button>
@@ -49,6 +52,8 @@ export default function Table() {
                     </button>
                 </div>
             </div>
+            <HoldingBar />
+            {phone && !loading && <PhoneNav game={g.play === 'wallet' && dealer ? 'dealer' : g.play} />}
             <Lifted />
         </div>
     );
@@ -285,6 +290,7 @@ function Lifted() {
     if (lift.kind === 'placeGroup') body = <PlaceGroupSlip room={lift.room} />;
     if (lift.kind === 'roomSetup') body = <RoomSetupSlip room={lift.room} />;
     if (lift.kind === 'checkRank') body = <CheckRankSlip room={lift.room} />;
+    if (lift.kind === 'libItem') body = <LibItemSlip did={lift.did} />;
     if (lift.kind === 'rack') body = <RackSlip />;
     if (lift.kind === 'addChips') body = <AddChipsSlip />;
     if (lift.kind === 'payChips') body = <PayChipsSlip />;
@@ -304,9 +310,22 @@ function Lifted() {
     }
     if (!body) return null;
 
+    // On a phone a lifted card is a sheet: pull it down to put it back.
+    const pull = (e: React.TouchEvent) => {
+        const sheet = e.currentTarget.querySelector('.slip');
+        const from = e.touches[0].clientY;
+        if (!sheet || sheet.scrollTop > 0 || (e.target as HTMLElement).closest('input, textarea, select, pre')) return;
+        const el = e.currentTarget as HTMLElement;
+        const end = (up: TouchEvent) => {
+            el.removeEventListener('touchend', end);
+            if (up.changedTouches[0].clientY - from > 110 && sheet.scrollTop <= 0) down();
+        };
+        el.addEventListener('touchend', end, { passive: true });
+    };
+
     return (
         <div className="veil" onClick={down}>
-            <div className="lifted" onClick={e => e.stopPropagation()}>{body}</div>
+            <div className="lifted" onClick={e => e.stopPropagation()} onTouchStart={pull}>{body}</div>
         </div>
     );
 }

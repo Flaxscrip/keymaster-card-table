@@ -28,6 +28,7 @@ import Keymaster from '@didcid/keymaster';
 import WalletMemory from '@didcid/keymaster/wallet/json-memory';
 import CipherNode from '@didcid/cipher/node';
 import GatekeeperClient from '@didcid/clients/gatekeeper';
+import { mountCatalogue } from './catalogue.mjs';
 
 const LEVELS = ['member', 'moderator', 'admin', 'owner'];
 const atLeast = (level, wanted) => LEVELS.indexOf(level) >= LEVELS.indexOf(wanted);
@@ -68,6 +69,11 @@ export function readConfig(env = process.env) {
         visionModel: env.LIBRARY_VISION_MODEL || 'moondream',
         indexPath: env.LIBRARY_INDEX || './door-index.json',
         categories: (env.LIBRARY_CATEGORIES || '').split(',').map(c => c.trim()).filter(Boolean),
+        // The catalogue of sources read in place (see catalogue.mjs and workshop.mjs).
+        sourcesPath: env.LIBRARY_SOURCES || './sources.json',
+        cataloguePath: env.LIBRARY_CATALOGUE || './catalogue.db',
+        textPath: env.LIBRARY_TEXT || './catalogue-text.db',
+        coverDir: env.LIBRARY_COVERS || './catalogue-covers',
     };
 }
 
@@ -817,6 +823,8 @@ export async function createDoor(config) {
             fail(res, 502, /timeout|aborted/i.test(String(error?.message)) ? 'The model took too long. Try again.' : String(error?.message || error));
         }
     });
+
+    mountCatalogue(app, { config, needs, json, tickets, fail, ticketLife: TICKET_LIFE });
 
     app.use((req, res) => {
         if (process.env.LIBRARY_DEBUG) console.log('not passed on:', req.method, req.path);

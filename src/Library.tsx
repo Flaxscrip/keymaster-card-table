@@ -14,6 +14,7 @@ import { hold, touch } from './hold';
 import { doorKeymaster } from './wallet';
 import { sleeveFiles } from './Album';
 import type { Keymaster } from './wallet';
+import { CatalogueZones, forgetCatalogue, readCatalogue, useCatalogueSources } from './Catalogue';
 
 type Kind = 'photo' | 'film' | 'track' | 'file';
 const SHELVES: { kind: Kind; name: string; one: string; mark: string }[] = [
@@ -105,6 +106,9 @@ async function knock(me?: string) {
     }
 }
 
+export { call as libraryCall };
+export const libraryDoor = () => store.door;
+
 async function load() {
     const items: LibItem[] = await call('/library/items');
     items.sort((a, b) => b.created.localeCompare(a.created));
@@ -115,6 +119,7 @@ async function load() {
     // After the items: reading them is what puts a new item into the tree.
     seeTree(await call('/library/tree'));
     await readIndex().catch(() => undefined);
+    await readCatalogue().catch(() => undefined);
 }
 
 // ---- The index ----
@@ -288,6 +293,13 @@ export default function LibraryTable() {
 
     useEffect(() => { knock(me?.did); }, [lib.door, me?.did]);
 
+    // A library with sources opens on its catalogue; the shelf of filed items is one step away.
+    const sources = useCatalogueSources();
+    const [onShelf, setOnShelf] = useState(() => localStorage.getItem('cardTable.library.view') === 'shelf');
+    const seeShelf = (shelf: boolean) => { setOnShelf(shelf); localStorage.setItem('cardTable.library.view', shelf ? 'shelf' : 'catalogue'); };
+    const catalogue = !!lib.session && sources.length > 0 && !onShelf;
+    useEffect(() => { if (!lib.session) forgetCatalogue(); }, [lib.session]);
+
     const level = lib.session?.level;
     const canAdd = atLeast(level, 'moderator');
     const names = [...new Set([...lib.named, ...lib.items.flatMap(item => item.collections || [])])].sort((a, b) => a.localeCompare(b));
@@ -367,12 +379,14 @@ export default function LibraryTable() {
     }
 
     return (
-        <div className="grid library-grid">
+        <div className={`grid library-grid ${catalogue ? 'cat' : ''}`}>
+            {catalogue ? <CatalogueZones onShelf={() => seeShelf(true)} shelved={lib.items.length} admin={atLeast(level, 'admin')} /> : <>
             <section className="zone spread" style={{ gridArea: 'spread' }} aria-label="The spread" {...(lib.session ? filesIn : {})}>
                 <header>
                     <h2>The spread</h2>
                     {lib.session && <span>{view === 'asked' ? `${shown.length} closest cards` : view === 'index' ? `Index · ${categories.length} categories` : view === 'category' ? `${lib.category} · ${shown.length}` : view === 'collection' ? `${lib.collection} · ${shown.length}` : view === 'kind' ? `All ${kind!.one}s · ${shown.length}` : `${inside.length ? `${inside.length} ${inside.length === 1 ? 'folder' : 'folders'} · ` : ''}${shown.length} ${shown.length === 1 ? 'card' : 'cards'}`}</span>}
                     {lib.session && <button className="felt-link" onClick={() => g.run('Reading the library…', load, false)}>Deal again</button>}
+                    {lib.session && sources.length > 0 && <button className="felt-link" onClick={() => seeShelf(false)}>Catalogue</button>}
                 </header>
                 <div className="zone-body">
                     {!me ? <p className="felt-note">Draw an identity in the Wallet game first.</p>
@@ -499,6 +513,7 @@ export default function LibraryTable() {
                 </div>
             </section>
 
+            </>}
             <section className="zone" style={{ gridArea: 'access' }} aria-label="Access"
                 {...drop(isOwner && ['room'], (_, did) => setMoving(did))}>
                 <header><h2>Access</h2>{spare.length > 0 && !movingTo && <span>Put a room card here to move the library</span>}</header>

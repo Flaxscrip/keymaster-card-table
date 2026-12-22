@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Library at scale: design sketch</title>
+<meta name="claude:search" content="A design sketch for scaling a card-table Library to about 27,000 books: index in place, a SQLite catalogue, a background workshop for text recognition, and Archon identities created only when a book is shelved. Shows two mock screens on green felt, measured proof results, risks, choices and build phases.">
+<style>
+:root{--felt:#1f5c3f;--felt-2:#18492f;--rail:#5a3a22;--ink:#f1e9cf;--ink-2:#cfe3d4;--paper:#f6efd9;--paper-ink:#4a3320;--paper-line:#8a6a4a;--gold:#d9b65a;--bg:#12261b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+.wrap{max-width:1060px;margin:0 auto;padding:28px 18px 60px}
+h1{font-size:34px;line-height:1.15;margin:0 0 8px;text-wrap:balance}
+h2{font-size:23px;margin:46px 0 10px;text-wrap:balance}
+h2::after{content:"";display:block;width:56px;height:3px;background:var(--gold);margin-top:8px}
+h3{font-size:17px;margin:0 0 6px;color:var(--gold)}
+p{margin:0 0 12px;max-width:70ch}
+.lead{color:var(--ink-2);font-size:18px}
+ul{margin:0;padding-left:20px}
+li{margin:0 0 7px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px;margin:14px 0}
+.box{background:rgba(0,0,0,.22);border:1px solid rgba(241,233,207,.22);border-radius:10px;padding:14px 16px}
+.box.decide{border-left:4px solid var(--gold)}
+table{border-collapse:collapse;width:100%;margin:10px 0;font-size:16px}
+th,td{text-align:left;padding:7px 10px;border-bottom:1px solid rgba(241,233,207,.2);vertical-align:top}
+th{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--ink-2)}
+td.n{white-space:nowrap;font-variant-numeric:tabular-nums}
+.note{color:var(--ink-2);font-size:15px}
+code{background:rgba(0,0,0,.35);padding:1px 5px;border-radius:3px;font-size:14px}
+
+/* The three layers */
+.layers{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin:14px 0}
+.layer{border-radius:10px;padding:14px 16px;border:1px solid rgba(241,233,207,.25)}
+.layer b{display:block;font-size:13px;letter-spacing:.1em;text-transform:uppercase;color:var(--gold);margin-bottom:4px}
+.layer strong{display:block;font-size:19px;margin-bottom:6px}
+.layer.l1{background:#23332a}.layer.l2{background:var(--felt-2)}.layer.l3{background:#3b2c1c}
+
+/* Mock screens */
+.mock{margin:16px 0 6px;border-radius:14px;overflow:hidden;border:1px solid rgba(241,233,207,.25)}
+.cap{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:8px 14px;font-size:14px;color:var(--ink-2);background:rgba(0,0,0,.35)}
+.stage{overflow-x:auto}
+.felt{min-width:940px;background:var(--felt);border:6px solid var(--rail);padding:14px;display:grid;gap:12px;font-size:13px;line-height:1.3}
+.z{border:1px dashed rgba(241,233,207,.5);border-radius:10px;padding:16px 10px 10px;position:relative;min-height:60px}
+.z > b{position:absolute;top:-9px;left:12px;background:var(--felt);padding:0 6px;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--gold)}
+.c{background:var(--paper);color:var(--paper-ink);border-radius:6px;padding:3px;box-shadow:0 2px 5px rgba(0,0,0,.4);flex:none}
+.c > i{display:flex;flex-direction:column;gap:2px;font-style:normal;border:1px solid var(--paper-line);border-radius:4px;padding:6px 7px;height:100%}
+.c .k{font-size:9.5px;letter-spacing:.1em;text-transform:uppercase;color:#7a6642}
+.c .t{font-weight:700;font-size:12.5px;line-height:1.2}
+.c .s{font-size:11px;color:#6a5a44}
+.cover{flex:1;border-radius:3px;display:grid;place-items:center;color:#fff;font-size:22px;font-weight:700;min-height:44px}
+.book{width:104px;min-height:150px}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+.ov .c + .c{margin-left:-22px}
+.shelf{display:flex;justify-content:space-between;gap:6px;padding:4px 6px;border-radius:4px}
+.shelf.on{background:rgba(0,0,0,.28);font-weight:700}
+.shelf span:last-child{color:var(--ink-2);font-variant-numeric:tabular-nums}
+.search{display:flex;gap:8px;align-items:center;background:rgba(0,0,0,.3);border:1px solid rgba(241,233,207,.4);border-radius:8px;padding:8px 10px;font-size:14px}
+.search .q{flex:1}
+.pill{display:inline-block;border:1px solid var(--ink);border-radius:999px;padding:1px 9px;font-size:11.5px;margin-right:4px}
+.pill.on{background:var(--gold);color:#2b2012;border-color:var(--gold);font-weight:700}
+.hit{background:rgba(0,0,0,.25);border-left:3px solid var(--gold);border-radius:4px;padding:5px 8px;margin-top:6px;font-size:12px}
+.hit mark{background:var(--gold);color:#2b2012;padding:0 2px;border-radius:2px}
+.btn{display:inline-block;background:var(--gold);color:#2b2012;border-radius:5px;padding:4px 10px;font-weight:700;font-size:12px;margin:6px 6px 0 0}
+.btn.ghost{background:none;color:var(--ink);border:1px solid var(--ink)}
+.did{display:inline-block;font-size:10px;background:#3b2c1c;color:var(--gold);border:1px solid var(--gold);border-radius:8px;padding:0 6px}
+.bar{height:8px;background:rgba(0,0,0,.35);border-radius:4px;overflow:hidden;margin:3px 0 8px}
+.bar div{height:100%;background:var(--gold)}
+.stagegrid{display:grid;grid-template-columns:150px 1fr 110px;gap:4px 12px;align-items:center}
+.stagegrid .bar{margin:0}
+.stagegrid span:nth-child(3n){color:var(--ink-2);text-align:right;font-variant-numeric:tabular-nums}
+
+.pipe{counter-reset:s;display:grid;gap:8px;margin:14px 0}
+.pipe div{display:grid;grid-template-columns:36px 1fr 170px;gap:12px;align-items:start;background:rgba(0,0,0,.22);border-radius:8px;padding:10px 12px}
+.pipe div::before{counter-increment:s;content:counter(s);display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--gold);color:#2b2012;font-weight:700}
+.pipe em{font-style:normal;color:var(--ink-2);font-size:15px;text-align:right}
+@media (max-width:640px){.pipe div{grid-template-columns:36px 1fr}.pipe em{grid-column:2;text-align:left}h1{font-size:28px}}
+footer{margin-top:50px;color:var(--ink-2);font-size:14px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>The Library at scale</h1>
+<p class="lead">How the Library grows from 156 files to two collections of about 27,000 books and 264 GB, without copying them, without a wallet full of 27,000 records, and without waiting weeks for a model to describe each one. Design sketch for review, 22 December 2026. Nothing here is built yet.</p>
+
+<h2>The short version</h2>
+<div class="grid2">
+  <div class="box">
+    <h3>What changes</h3>
+    <ul>
+      <li><b>Books stay where they are.</b> The drive is read as it is and never written to.</li>
+      <li><b>Everything is in the catalogue; few things are on the shelf.</b> Every book is searchable from day one. A book gets an Archon identity and an IPFS reference only when someone shelves it: adds it to a collection, shares it or publishes it.</li>
+      <li><b>Search comes first.</b> The Library screen opens on a search box and shelves to browse, not a spread of every card.</li>
+      <li><b>A workshop does the slow work</b> in the background, in stages that can stop and resume.</li>
+    </ul>
+  </div>
+  <div class="box">
+    <h3>Settled so far</h3>
+    <ul>
+      <li>Index in place, identity on demand. <span class="note">(your decision)</span></li>
+      <li>One box: this Mac. <span class="note">(your decision)</span></li>
+      <li>Alexandria stays mounted read-only.</li>
+      <li>Ollama keeps three jobs: meaning-vectors, answering questions from found passages, and summaries when asked for.</li>
+    </ul>
+  </div>
+</div>
+
+<h2>What the proofs measured</h2>
+<table>
+  <tr><th>Question</th><th>Measured</th><th>What it means</th></tr>
+  <tr><td>Can fiction be indexed without a model?</td><td>1,000 books in under 0.1 s from the Calibre catalogue, plus 14 s for meaning-vectors. Searches took 0 to 2 ms.</td><td>All 12,470 books in a few minutes.</td></tr>
+  <tr><td>Can IPFS reference files without copying?</td><td>Yes, on the read-only drive. A 104 MB manual added about 0.25 MB and read back identical.</td><td>IPFS store well under 1 GB for everything, and far less if only shelved books are referenced.</td></tr>
+  <tr><td>How fast and good is text recognition?</td><td>About 1 s a page on one core, 214 words a page, about 94% of words in an English word list. Two recognisers tied.</td><td>Roughly 1.2 million pages need it: three to five days of machine time. Extrapolated from 50 manuals.</td></tr>
+</table>
+<p class="note">Found along the way: the fiction collection is a Calibre library of 12,470 books (12,000 EPUB), already carrying authors, series, tags, descriptions and covers. About two thirds of the manuals sampled already have a text layer; its quality is not yet checked.</p>
+
+<h2>Three layers</h2>
+<div class="layers">
+  <div class="layer l1"><b>1 · Sources</b><strong>Folders on a drive</strong>Read-only. Each source says where it is and how to read it: a Calibre library, or folders of PDFs where the folder is the topic and the file name carries title and year.</div>
+  <div class="layer l2"><b>2 · The catalogue</b><strong>One index, kept by the door</strong>A SQLite file on the Mac's own disk: every book's details, its content address, its text page by page, and one meaning-vector. This replaces today's two JSON files.</div>
+  <div class="layer l3"><b>3 · The shelf</b><strong>Archon, on demand</strong>A shelved book gets an identity record on the private node, signed by the member's wallet as today, and an IPFS reference to the file where it sits. This is what collections, sharing and publishing work with.</div>
+</div>
+<p>Every book gets its content address in layer 2, computed without storing anything. So a book has a stable identity before it has an Archon record, and the record made later points at exactly the same content.</p>
+
+<h2>The Library screen</h2>
+<div class="mock">
+  <div class="cap"><span>Screen 1. Searching inside 27,000 books: shelves to browse on the left, results as cards, the lifted card on the right</span><span>example data</span></div>
+  <div class="stage"><div class="felt" style="grid-template-columns:200px 1fr 250px">
+    <div class="z"><b>Shelves</b>
+      <div class="shelf"><span>Everything</span><span>26,975</span></div>
+      <div class="shelf" style="margin-top:6px;color:var(--gold)"><span>Fiction</span><span>12,470</span></div>
+      <div class="shelf"><span>&nbsp;&nbsp;By author</span><span>2,643</span></div>
+      <div class="shelf"><span>&nbsp;&nbsp;By series</span><span>1,233</span></div>
+      <div class="shelf"><span>&nbsp;&nbsp;By tag</span><span>6,101</span></div>
+      <div class="shelf" style="margin-top:6px;color:var(--gold)"><span>Manuals</span><span>14,505</span></div>
+      <div class="shelf"><span>&nbsp;&nbsp;Beekeeping</span><span>212</span></div>
+      <div class="shelf on"><span>&nbsp;&nbsp;Bookbinding</span><span>64</span></div>
+      <div class="shelf"><span>&nbsp;&nbsp;Brewing</span><span>118</span></div>
+      <div class="shelf"><span>&nbsp;&nbsp;Clockmaking</span><span>91</span></div>
+      <div class="shelf"><span>&nbsp;&nbsp;159 more topics</span><span></span></div>
+      <div class="shelf" style="margin-top:6px;color:var(--gold)"><span>Collections</span><span>3</span></div>
+      <div class="shelf"><span>&nbsp;&nbsp;Workshop reading</span><span>14</span></div>
+    </div>
+    <div style="display:grid;gap:12px;align-content:start">
+      <div class="search"><span>&#128269;</span><span class="q">marbled paper edges</span><span class="pill">Titles</span><span class="pill on">Inside books</span><span class="pill">By meaning</span></div>
+      <div class="z"><b>Found · 37 books, 212 pages · in Bookbinding</b>
+        <div class="row">
+          <div class="c book"><i><span class="cover" style="background:#6b4a2c">B</span><span class="t">Bookbinding and the Care of Books</span><span class="s">1901 · 14 pages</span></i></div>
+          <div class="c book"><i><span class="cover" style="background:#3d5a6b">A</span><span class="t">The Art of Bookbinding</span><span class="s">1880 · 9 pages</span></i></div>
+          <div class="c book"><i><span class="cover" style="background:#7a3b3b">M</span><span class="t">Marbling: a Practical Treatise</span><span class="s">1894 · 61 pages</span></i></div>
+          <div class="c book"><i><span class="cover" style="background:#4d6b3d">P</span><span class="t">Practical Bookbinding</span><span class="s">1911 · 6 pages</span></i></div>
+          <div class="c book"><i><span class="cover" style="background:#5b4a7a">H</span><span class="t">Handbook for the Amateur Binder</span><span class="s">1907 · 4 pages <span class="did">shelved</span></span></i></div>
+          <div class="c book" style="background:transparent;box-shadow:none;border:1px dashed rgba(241,233,207,.5);color:var(--ink);display:grid;place-items:center;text-align:center">Deal 32 more</div>
+        </div>
+      </div>
+      <div class="z"><b>Ask the Library</b><div>"How were book edges marbled in the 1890s?" The answer is written from the pages found above, and each sentence names its book and page.</div></div>
+    </div>
+    <div class="z"><b>On the table</b>
+      <div class="c" style="width:100%"><i>
+        <span class="k">Manual · Bookbinding · 1894</span>
+        <span class="t" style="font-size:15px">Marbling: a Practical Treatise</span>
+        <span class="s">212 pages · 18 MB · text recognised</span>
+        <span class="s" style="margin-top:4px">Found on 61 pages:</span>
+      </i></div>
+      <div class="hit">p. 47 … the <mark>marbled</mark> <mark>paper</mark> is laid upon the size and the <mark>edges</mark> of the book lowered …</div>
+      <div class="hit">p. 112 … colours for <mark>edges</mark> must be ground finer than those for <mark>paper</mark> …</div>
+      <div><span class="btn">Read at p. 47</span><span class="btn ghost">Add to a collection</span><span class="btn ghost">Publish to my album</span></div>
+      <div class="note" style="font-size:11.5px;margin-top:8px">Adding or publishing shelves the book: it gets its Archon identity then, signed by your wallet.</div>
+    </div>
+  </div></div>
+</div>
+<ul>
+  <li><b>Three ways to search:</b> in titles and details, inside the books (page by page, with the passage shown), and by meaning ("a funny story about a wizard who is bad at magic").</li>
+  <li><b>Cards are dealt a page at a time.</b> Fiction cards use their Calibre covers; manuals get a cover made from their first page the first time they are shown.</li>
+  <li><b>Reading does not shelve.</b> A member can open any book they are allowed to see; the door streams it from the drive. Only adding to a collection, sharing or publishing creates the Archon record.</li>
+  <li><b>On the phone</b> the same three zones stack: search, results, lifted card.</li>
+</ul>
+
+<h2>The workshop</h2>
+<p>The slow work runs as its own background program beside the door, one stage at a time, and writes into the catalogue as it goes. It can be paused, limited to night hours, and restarted without losing work.</p>
+<div class="pipe">
+  <div><span><b>Inventory.</b> Walk each source and note every file, its size and date. A later run picks up only what changed.</span><em>minutes</em></div>
+  <div><span><b>Details from what exists.</b> Fiction from the Calibre catalogue. Manuals from folder (topic) and file name (title, year).</span><em>minutes</em></div>
+  <div><span><b>Content address.</b> Read every file once and compute its address. Nothing is stored in IPFS.</span><em>about an hour or two (estimate from one file)</em></div>
+  <div><span><b>Text.</b> EPUBs are unpacked; PDFs with a text layer are read directly; scanned PDFs are recognised page by page across the Mac's cores.</span><em>hours, then three to five days for scans</em></div>
+  <div><span><b>Meaning-vectors.</b> One per book from its details and opening text, by the local embedding model.</span><em>minutes</em></div>
+  <div><span><b>Summaries.</b> By the local model, only when someone asks for one or as a slow pass over chosen shelves.</span><em>on demand</em></div>
+</div>
+<div class="mock">
+  <div class="cap"><span>Screen 2. The workshop card, for the Library's owner: where each source stands</span><span>example data</span></div>
+  <div class="stage"><div class="felt" style="grid-template-columns:1fr 1fr">
+    <div class="z"><b>Fiction · Books_Library</b>
+      <div class="stagegrid">
+        <span>Inventory</span><div class="bar"><div style="width:100%"></div></div><span>12,470</span>
+        <span>Details</span><div class="bar"><div style="width:100%"></div></div><span>12,470</span>
+        <span>Content address</span><div class="bar"><div style="width:100%"></div></div><span>12,470</span>
+        <span>Text</span><div class="bar"><div style="width:74%"></div></div><span>9,228</span>
+        <span>Meaning-vectors</span><div class="bar"><div style="width:100%"></div></div><span>12,470</span>
+      </div>
+      <div class="note" style="font-size:12px;margin-top:8px">Searchable now by title, author, series, tag and description. 95 books in old formats have details only.</div>
+    </div>
+    <div class="z"><b>Manuals · How-To Everything Library</b>
+      <div class="stagegrid">
+        <span>Inventory</span><div class="bar"><div style="width:100%"></div></div><span>14,505</span>
+        <span>Details</span><div class="bar"><div style="width:100%"></div></div><span>14,505</span>
+        <span>Content address</span><div class="bar"><div style="width:61%"></div></div><span>8,848</span>
+        <span>Text, already there</span><div class="bar"><div style="width:100%"></div></div><span>9,640</span>
+        <span>Text, recognised</span><div class="bar"><div style="width:12%"></div></div><span>468 of 3,900</span>
+      </div>
+      <div class="note" style="font-size:12px;margin-top:8px">Recognising Bookbinding next, then Brewing. About 4 days left at this pace. <span class="pill">Pause</span><span class="pill">Nights only</span><span class="pill">Choose order</span></div>
+    </div>
+  </div></div>
+</div>
+<p class="note">The order is yours to set: fiction is useful within minutes, and manuals can be recognised topic by topic, starting with the shelves you care about.</p>
+
+<h2>Shelving on demand</h2>
+<div class="grid2">
+  <div class="box"><h3>What shelving does</h3><ul>
+    <li>Creates the book's item record on the private node, signed by the member's own wallet, exactly as the Library does today.</li>
+    <li>Adds an IPFS reference to the file where it sits on the drive. No copy is made.</li>
+    <li>Marks the card "shelved". From then on it can sit in collections, be shared with the Card Room, be published to an album, and later be timestamped.</li>
+  </ul></div>
+  <div class="box"><h3>What it avoids</h3><ul>
+    <li>No wallet ever holds 27,000 records, so the Table keeps opening quickly.</li>
+    <li>No weeks of signing before the Library is useful.</li>
+    <li>The 156 files in today's Library simply become the first shelved books.</li>
+    <li>Un-shelving removes the record and the reference; the book stays in the catalogue.</li>
+  </ul></div>
+</div>
+
+<h2>Who may see and share what</h2>
+<ul>
+  <li><b>Each source has its own rule.</b> A level from the Card Room that may see it, and whether its books may ever be published outside the private node.</li>
+  <li><b>Fiction: private only.</b> These are presumably in copyright, so the Publish button is not offered for this source.</li>
+  <li><b>Manuals: may be published.</b> Most appear to predate 1929. Publishing stays a per-book choice by a member.</li>
+</ul>
+
+<h2>What changes in the code</h2>
+<table>
+  <tr><th>Part</th><th>Today</th><th>At scale</th></tr>
+  <tr><td>Index</td><td>Two JSON files, loaded whole</td><td>One SQLite catalogue with word search built in</td></tr>
+  <tr><td>Adding books</td><td>A member files each one; a model describes it</td><td>Sources are read by the workshop; no model needed to get in</td></tr>
+  <tr><td>Files</td><td>Copied into IPFS</td><td>Read from the drive; IPFS reference only when shelved</td></tr>
+  <tr><td>Archon records</td><td>One per file</td><td>One per shelved book</td></tr>
+  <tr><td>Library screen</td><td>Spreads every card</td><td>Search, shelves and paging</td></tr>
+  <tr><td>Ask</td><td>Reads summaries</td><td>Reads the pages search found, and cites book and page</td></tr>
+</table>
+
+<h2>Risks and open points</h2>
+<div class="grid2">
+  <div class="box"><h3>Known risks</h3><ul>
+    <li><b>IPFS no-copy is an experimental feature</b> and our IPFS is from 2022. It should be upgraded and the proof repeated before relying on it.</li>
+    <li><b>A reference breaks if a file moves or changes.</b> The workshop needs a check that finds and repairs these.</li>
+    <li><b>Drive unplugged.</b> Search still works from the catalogue; opening a book must say plainly that its source is away.</li>
+    <li><b>Existing text layers may be poor.</b> A quality score per book would let weak ones be recognised again.</li>
+    <li><b>Old scans vary.</b> About one page in eight had almost no text (plates, figures, blanks). Only English is installed for recognition.</li>
+    <li><b>The catalogue becomes valuable.</b> Days of machine time go into it, so it needs its own backup.</li>
+  </ul></div>
+  <div class="box decide"><h3>Three choices for you</h3><ul>
+    <li><b>A. Meaning search inside books?</b> I recommend not yet: word search inside books plus one meaning-vector per book first. Passage-level meaning search over millions of passages can be added later from the same stored text.</li>
+    <li><b>B. Which recogniser?</b> I recommend Tesseract across all cores: same quality in the proof, runs anywhere, and several times the throughput. Apple's can re-read pages that score badly.</li>
+    <li><b>C. What order?</b> I recommend fiction first (useful the same day), then manuals details and existing text, then recognition topic by topic in an order you pick.</li>
+  </ul></div>
+</div>
+
+<h2>Build phases</h2>
+<table>
+  <tr><th>Phase</th><th>What you get</th></tr>
+  <tr><td class="n">1 · Catalogue</td><td>The SQLite catalogue, sources, inventory and details. All fiction searchable by title, author, series, tag, description and meaning. The search-first Library screen.</td></tr>
+  <tr><td class="n">2 · Manuals</td><td>All manuals in the catalogue by topic, title and year. Text read from EPUBs and from PDFs that already have it. Search inside books with page hits.</td></tr>
+  <tr><td class="n">3 · Recognition</td><td>The workshop card and the long recognition run, topic by topic.</td></tr>
+  <tr><td class="n">4 · Ask</td><td>Questions answered from found pages, citing book and page.</td></tr>
+  <tr><td class="n">5 · Shelf</td><td>Shelving on demand with IPFS references, after the IPFS upgrade. Today's 156 files carried over.</td></tr>
+</table>
+
+<footer>Measurements are from proofs run on 22 December 2026 on this Mac (M1 Max) against the Alexandria drive. The proof scripts are in <code>library/server/test/scale/</code>. Page and time estimates for the manuals are extrapolated from 150 pages of 50 manuals.</footer>
+</div>
+</body>
+</html>

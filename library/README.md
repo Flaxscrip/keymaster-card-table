@@ -149,3 +149,45 @@ rough scan and can be wrong; the table says so on the back of each card.
 
 `tools/ask.mjs` shows the catalogue's progress or asks a question from the
 command line; `tools/add-folder.mjs` adds a folder of files.
+
+## The catalogue: large collections read in place
+
+A library can also index whole folders of books without copying them or
+giving each one an Archon record. Design and measurements:
+`design/scale.html`.
+
+- A **source** is a folder on a drive, listed in `server/sources.json` (see
+  `sources.sample.json`). It is only ever read; a read-only drive is fine.
+  Two kinds: `calibre` (a Calibre library) and `folders` (PDFs in topic
+  folders, with title and year read from the file name).
+- The **workshop** (`cd server && npm run workshop`) reads each source into
+  `catalogue.db`, a SQLite file on this machine: details from what the source
+  already knows, then the words inside each book, then one meaning-vector per
+  book from the local Ollama. It can be stopped and run again; unchanged
+  books are skipped. `--only=details|text|vectors` runs one stage.
+- The **words inside** go page by page into `catalogue-text.db`, a second,
+  much larger SQLite file (full-text index) that can be rebuilt from the
+  sources. An EPUB is read part by part; a PDF through poppler's `pdftotext`,
+  which finds nothing on a scanned page. Those wait for text recognition;
+  the catalogue records how many pages of each book have text.
+- **Text recognition** reads the scanned pages: each is drawn by poppler,
+  read by Tesseract, and read again by Apple's recogniser (macOS only) if it
+  came out badly. It is the long stage (days for a big collection), so it
+  runs only when asked: `npm run workshop -- --only=recognise`, or Start on
+  the workshop card (admins and above), which also has Pause, "Nights only"
+  and the order of topics. A stopped run carries on where it left off, page
+  by page. Only one workshop at a time writes the text index.
+- The **door** serves the catalogue to signed-in members: shelves by author,
+  series, tag and topic, search in titles and details, inside the books
+  (with the pages found), or by meaning, small
+  covers (kept in `catalogue-covers/`), and the files themselves, streamed
+  from the drive. Each source names the lowest Card Room level that may see
+  it.
+- A book in the catalogue has **no Archon record** until a member shelves it.
+  Shelving is not built yet.
+- On the table, a library with sources opens on the catalogue; "Shelved"
+  goes to the items filed the usual way.
+
+Needs Node 22.13 or later (`node:sqlite`) poppler (`pdftotext`,
+`pdftoppm`) for PDFs, and `tesseract` for text recognition. `node test/catalogue-check.mjs`
+exercises the routes against the local catalogue.

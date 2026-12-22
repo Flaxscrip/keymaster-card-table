@@ -1073,6 +1073,56 @@ body[data-held='folder'] [data-accepts~='folder'] { outline: 3px solid #f6dc8f; 
 .lib-facts dd { margin: 0; overflow-wrap: anywhere; }
 a.button { display: inline-flex; align-items: center; min-height: 36px; padding: 4px 14px; border-radius: 6px; border: 1px solid var(--paper-edge); background: var(--paper); color: var(--ink); text-decoration: none; font-size: 14px; }
 body[data-held='item'] [data-accepts~='item'] { outline: 3px solid #f6dc8f; outline-offset: 2px; cursor: pointer; }
+
+/* ---- The Library's catalogue: sources read in place ---- */
+.library-grid.cat { grid-template-areas: 'shelves spread spread' 'shelves spread spread' 'access player seat'; }
+@media (max-aspect-ratio: 1/1) { .library-grid.cat { grid-template-areas: 'spread spread' 'shelves shelves' 'player player' 'access access' 'seat seat'; } }
+.cat-shelves { gap: 2px; overflow-y: auto; padding: 2px 4px 6px; }
+.cat-shelves button { display: flex; justify-content: space-between; gap: 8px; width: 100%; min-height: 32px; padding: 4px 9px 4px 20px; border-radius: 6px; background: transparent; border: 1px solid transparent; color: var(--felt-text); font-size: 14px; text-align: left; }
+.cat-shelves button:hover { background: rgba(255, 255, 255, 0.08); }
+.cat-shelves button.on { background: rgba(217, 180, 90, 0.16); border-color: var(--gold); font-weight: 600; }
+.cat-shelves button span:last-child { color: var(--felt-hint); font-variant-numeric: tabular-nums; }
+.cat-shelves > button, .cat-shelves button.head { padding-left: 9px; color: var(--gold); font-weight: 600; }
+.cat-source { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; }
+.cat-shelves .felt-note { margin-top: 12px; text-align: left; padding: 0 9px; }
+.cat-search { flex-wrap: wrap; align-items: center; padding: 2px 4px 0; }
+.cat-search input { min-width: 180px; min-height: 38px; font-size: 16px; }
+.cat-modes { display: flex; gap: 4px; }
+.cat-modes button.pill { min-height: 30px; color: var(--felt-text); border-color: var(--felt-line); }
+.cat-modes button.pill.on { color: var(--gold-ink); border-color: var(--gold-dark); }
+.cat-where { padding: 4px 4px 0; }
+.cat-found { flex: 1; min-height: 0; overflow-y: auto; align-content: flex-start; transition: opacity 0.15s; }
+.cat-found.dim { opacity: 0.55; }
+.cat-book { width: 118px; margin-right: -14px; }
+.cat-book .lib-art { aspect-ratio: 2 / 3; }
+.cat-book strong { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.2; min-height: 2.4em; }
+.cat-book small { font-size: 11px; color: var(--ink-soft); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 3px; }
+.cat-book.shelved { outline: 2px solid var(--gold); }
+.cat-blank { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 34px; font-weight: 700; }
+.cat-label { width: 112px; aspect-ratio: auto; min-height: 86px; margin: 0 8px 0 0; }
+.cat-more { width: 112px; aspect-ratio: auto; min-height: 86px; align-self: center; margin-left: 22px; cursor: pointer; }
+.cat-top { display: flex; gap: 14px; }
+.cat-cover { flex: none; width: 120px; aspect-ratio: 2 / 3; border-radius: 5px; overflow: hidden; background: #efe6c8; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25); }
+.cat-cover img { width: 100%; height: 100%; object-fit: cover; }
+.cat-facts { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.cat-facts h2 { overflow-wrap: anywhere; }
+.cat-about { max-height: 34vh; overflow-y: auto; color: var(--ink) !important; line-height: 1.45; }
+.cat-slip button.link { padding: 0; min-height: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; text-decoration-color: var(--frame); cursor: pointer; }
+.cat-slip button.pill { cursor: pointer; }
+.cat-workshop { max-height: 88vh; overflow-y: auto; }
+.cat-stand { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; border-top: 1px solid var(--paper-edge); }
+.cat-stand .who { color: var(--ink) !important; }
+.cat-bars { display: grid; grid-template-columns: auto 1fr auto; gap: 5px 12px; align-items: center; font-size: 13px; }
+.cat-bars span:nth-child(3n) { text-align: right; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.cat-bar { height: 8px; border-radius: 4px; background: #e4d9b8; overflow: hidden; }
+.cat-bar i { display: block; height: 100%; background: var(--gold-dark, #b8923a); }
+.cat-workshop select { max-width: 100%; min-height: 30px; }
+.cat-hits { display: flex; flex-direction: column; gap: 6px; max-height: 38vh; overflow-y: auto; }
+.cat-hits strong { font-size: 14px; }
+.cat-hits p { margin: 0; padding: 5px 9px; border-left: 3px solid var(--gold); border-radius: 3px; background: #f3ead0; color: var(--ink) !important; font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
+.cat-hits p a, .cat-hits p span:first-child { font-weight: 600; color: var(--ink); margin-right: 4px; white-space: nowrap; }
+.cat-hits mark { background: var(--gold); color: var(--gold-ink); padding: 0 2px; border-radius: 2px; }
+
 .room.phone .lib-card, .room.phone .lib-incoming { width: calc(33.3% + 6px); }
 
 /* The owner's other rooms, as cards that can be put on Access. */

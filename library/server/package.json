@@ -5,10 +5,11 @@
   "type": "module",
   "description": "The door in front of a private Archon node: wallet login, Card Room levels, files.",
   "engines": {
-    "node": ">=20"
+    "node": ">=22.13"
   },
   "scripts": {
     "start": "node src/door.mjs",
+    "workshop": "node src/workshop.mjs",
     "test": "node test/e2e.mjs"
   },
   "dependencies": {

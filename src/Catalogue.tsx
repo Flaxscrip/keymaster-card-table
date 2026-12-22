@@ -1,0 +1,342 @@
+// The Library's catalogue: every book in the library's sources, found by
+// searching or by walking the shelves. A source is a folder on a drive that
+// the door reads in place; nothing here has an Archon record until a member
+// shelves it. See library/server/src/catalogue.mjs.
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useGame } from './game';
+import { Tile } from './CardRoom';
+import { libraryCall, libraryDoor } from './Library';
+
+interface Source { id: string; name: string; books: number; authors: number; series: number; tags: number; topics: number; vectors: number; looked: number; withText: number | null; textPages: number | null; online: boolean; publish: boolean; read: string | null }
+interface Book { id: number; source: string; title: string; authors: string; series: string; seriesIndex: number | null; year: number | null; topic: string; cover: boolean; shelved: boolean; pages?: number; first?: number }
+interface Detail extends Omit<Book, 'pages'> {
+    description: string; tags: string[]; sourceName: string; kind: string; publish: boolean; online: boolean; files: { format: string; bytes: number }[];
+    pages: number | null; textPages: number | null; looked: boolean; recognised: boolean; inside: { pages: number; hits: { n: number; text: string }[] } | null;
+}
+type By = 'topic' | 'author' | 'series' | 'tag';
+type Many = 'topics' | 'authors' | 'series' | 'tags';
+const BY: { by: By; label: string; many: Many }[] = [{ by: 'topic', label: 'By topic', many: 'topics' }, { by: 'author', label: 'By author', many: 'authors' }, { by: 'series', label: 'By series', many: 'series' }, { by: 'tag', label: 'By tag', many: 'tags' }];
+type Mode = 'words' | 'inside' | 'meaning';
+const PAGE = 48;
+
+interface Cat {
+    info: { key: string; at: number; meaning: boolean; sources: Source[] } | null;
+    source: string;                       // '' is every source
+    walk: By | null;                      // looking along the shelf labels, not at books
+    pick: { by: By; name: string } | null;
+    q: string;
+    mode: Mode;
+    deep: boolean;                        // an inside search that stopped at the best pages
+    books: Book[]; shelves: { name: string; books: number }[]; total: number; closest: boolean;
+    loading: boolean; error: string;
+}
+let cat: Cat = { info: null, source: '', walk: null, pick: null, q: '', mode: 'words', deep: false, books: [], shelves: [], total: 0, closest: false, loading: false, error: '' };
+const watchers = new Set<() => void>();
+const put = (change: Partial<Cat>) => { cat = { ...cat, ...change }; watchers.forEach(watch => watch()); };
+const useCat = () => useSyncExternalStore(watch => { watchers.add(watch); return () => { watchers.delete(watch); }; }, () => cat);
+
+// Whether this library has a catalogue at all; the Library table asks before offering it.
+export async function readCatalogue() {
+    const seen = await libraryCall('/library/catalogue');
+    put({ info: seen.sources?.length ? { key: seen.key, at: Date.now(), meaning: !!seen.meaning, sources: seen.sources } : null });
+    return cat.info;
+}
+export const forgetCatalogue = () => put({ info: null, books: [], shelves: [], total: 0 });
+export const useCatalogueSources = () => useCat().info?.sources || [];
+
+const query = (extra: Record<string, string | number>) => {
+    const parts: Record<string, string> = {};
+    if (cat.source) parts.source = cat.source;
+    for (const [name, value] of Object.entries(extra)) if (value !== '') parts[name] = String(value);
+    return new URLSearchParams(parts).toString();
+};
+let asked = 0;
+async function deal(more = false) {
+    const mine = ++asked, offset = more ? (cat.walk ? cat.shelves.length : cat.books.length) : 0;
+    put({ loading: true, error: '' });
+    try {
+        // The key for covers and files runs out after some hours.
+        if (cat.info && Date.now() - cat.info.at > 4 * 3600_000) await readCatalogue();
+        if (cat.walk) {
+            const got = await libraryCall(`/library/catalogue/shelves?${query({ by: cat.walk, q: cat.q.trim(), offset, limit: 96 })}`);
+            if (mine === asked) put({ shelves: more ? [...cat.shelves, ...got.shelves] : got.shelves, total: got.total, books: [], closest: false, loading: false });
+        } else {
+            const got = await libraryCall(`/library/catalogue/books?${query({ q: cat.q.trim(), mode: cat.q.trim() ? cat.mode : '', ...(cat.pick ? { [cat.pick.by]: cat.pick.name } : {}), offset, limit: PAGE })}`);
+            if (mine === asked) put({ books: more ? [...cat.books, ...got.books] : got.books, total: got.total, closest: !!got.closest, deep: !!got.deep, shelves: [], loading: false });
+        }
+    } catch (error) {
+        if (mine === asked) put({ loading: false, error: String((error as Error)?.message || error) });
+    }
+}
+// Go somewhere on the shelves. Changing place clears what was typed, unless told to keep it.
+function go(change: Partial<Cat>, keep = false) {
+    put({ walk: null, pick: null, ...(keep ? {} : { q: '' }), ...change });
+    deal();
+}
+
+const hue = (text: string) => [...text].reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) % 360, 7);
+type Faced = Pick<Book, 'id' | 'title' | 'cover'>;
+const coverLink = (book: Faced) => book.cover && cat.info ? `${libraryDoor()}/library/catalogue/covers/${book.id}?k=${cat.info.key}` : '';
+function Cover({ book }: { book: Faced }) {
+    const [broken, setBroken] = useState(false);
+    const link = coverLink(book);
+    return link && !broken
+        ? <img src={link} alt="" loading="lazy" onError={() => setBroken(true)} />
+        : <span className="cat-blank" style={{ background: `hsl(${hue(book.title)} 32% 34%)` }}>{(book.title.match(/[\p{L}\p{N}]/u) || ['?'])[0].toUpperCase()}</span>;
+}
+
+export function CatalogueZones({ onShelf, shelved, admin }: { onShelf: () => void; shelved: number; admin: boolean }) {
+    const g = useGame();
+    const c = useCat();
+    const sources = c.info?.sources || [];
+    const every = sources.reduce((sum, source) => sum + source.books, 0);
+    const toSpread = () => window.dispatchEvent(new CustomEvent('phone-zone', { detail: 'Found' }));
+
+    useEffect(() => { if (cat.info && !cat.books.length && !cat.shelves.length && !cat.loading) deal(); }, [c.info]);
+    // Typing searches by itself after a short pause.
+    const [typed, setTyped] = useState(c.q);
+    useEffect(() => { setTyped(c.q); }, [c.q]);
+    useEffect(() => {
+        if (typed === cat.q) return;
+        const timer = setTimeout(() => { put({ q: typed }); deal(); }, 320);
+        return () => clearTimeout(timer);
+    }, [typed]);
+
+    const sourceName = sources.find(source => source.id === c.source)?.name;
+    const many = BY.find(entry => entry.by === c.walk)?.many;
+    const left = c.walk ? c.total - c.shelves.length : c.total - c.books.length;
+    const count = c.loading && !c.books.length && !c.shelves.length ? 'Looking…'
+        : c.walk ? `${c.total.toLocaleString()} ${many}`
+        : c.closest ? `The ${c.total} closest by meaning`
+        : `${c.total.toLocaleString()} ${c.total === 1 ? 'book' : 'books'}${c.q.trim() && c.mode === 'inside' ? (c.deep ? ' with the best pages; more may match' : ' with these words inside') : ''}`;
+    const anyText = sources.some(source => (source.textPages || 0) > 0);
+    const modes: { mode: Mode; label: string }[] = [{ mode: 'words', label: 'Titles' }, ...(anyText ? [{ mode: 'inside' as Mode, label: 'Inside books' }] : []), ...(c.info?.meaning ? [{ mode: 'meaning' as Mode, label: 'By meaning' }] : [])];
+
+    return (
+        <>
+            <section className="zone" style={{ gridArea: 'shelves' }} aria-label="Shelves">
+                <header><h2>Shelves</h2></header>
+                <div className="zone-body cat-shelves">
+                    {sources.length > 1 && <button className={!c.source && !c.walk && !c.pick ? 'on' : ''} onClick={() => { go({ source: '' }); toSpread(); }}><span>Everything</span><span>{every.toLocaleString()}</span></button>}
+                    {sources.map(source => (
+                        <div key={source.id} className="cat-source">
+                            <button className={`head ${c.source === source.id && !c.walk && !c.pick ? 'on' : ''}`} onClick={() => { go({ source: source.id }); toSpread(); }}>
+                                <span>{source.name}{!source.online && ' · away'}</span><span>{source.books.toLocaleString()}</span>
+                            </button>
+                            {BY.filter(entry => source[entry.many] > 0).map(entry => (
+                                <button key={entry.by} className={c.source === source.id && (c.walk === entry.by || c.pick?.by === entry.by) ? 'on' : ''} onClick={() => { go({ source: source.id, walk: entry.by }); toSpread(); }}>
+                                    <span>{entry.label}</span><span>{source[entry.many].toLocaleString()}</span>
+                                </button>
+                            ))}
+                        </div>
+                    ))}
+                    <div className="cat-source">
+                        <button className="head" onClick={onShelf}><span>Shelved</span><span>{shelved.toLocaleString()}</span></button>
+                    </div>
+                    {admin && <div className="cat-source"><button className="head" onClick={() => g.setLift({ kind: 'workshop' })}><span>Workshop</span><span>⚙</span></button></div>}
+                    <p className="felt-note small">Books are read in place from their drive. Shelved ones also have an Archon record.</p>
+                </div>
+            </section>
+
+            <section className="zone spread" style={{ gridArea: 'spread' }} aria-label="Found">
+                <header>
+                    <h2>Found</h2>
+                    <span>{count}</span>
+                </header>
+                <div className="zone-body">
+                    <form className="lib-form cat-search" role="search" onSubmit={e => { e.preventDefault(); put({ q: typed }); deal(); }}>
+                        <input type="search" value={typed} onChange={e => setTyped(e.target.value)} maxLength={300} aria-label={c.walk ? `Find among the ${many}` : 'Search the catalogue'}
+                            placeholder={c.walk ? `Find among the ${many}` : c.mode === 'meaning' ? 'Describe the book: a lonely robot learning to be human' : c.mode === 'inside' ? 'Words from inside the books: marbled paper edges' : 'Title, author, series, topic, tag or a word from the description'} />
+                        {!c.walk && modes.length > 1 && (
+                            <div className="cat-modes" role="group" aria-label="Where to search">
+                                {modes.map(one => <button key={one.mode} type="button" className={`pill ${c.mode === one.mode ? 'on' : ''}`} aria-pressed={c.mode === one.mode} onClick={() => { put({ mode: one.mode }); if (cat.q.trim()) deal(); }}>{one.label}</button>)}
+                            </div>
+                        )}
+                    </form>
+                    <div className="lib-crumbs cat-where">
+                        <button className={!c.walk && !c.pick ? 'on' : ''} onClick={() => go({ source: c.source })}>{sourceName || 'Everything'}</button>
+                        {(c.walk || c.pick) && <>▸<button className={c.walk ? 'on' : ''} onClick={() => go({ source: c.source, walk: (c.walk || c.pick!.by) })}>{BY.find(entry => entry.by === (c.walk || c.pick!.by))!.label}</button></>}
+                        {c.pick && <>▸<button className="on" onClick={() => go({ source: c.source, pick: c.pick })}>{c.pick.name}</button></>}
+                    </div>
+                    {c.error ? <p className="felt-note">{c.error} <button className="felt-link" onClick={() => deal()}>Try again</button></p>
+                        : !c.loading && !c.total ? <p className="felt-note">{c.q.trim() ? `Nothing found for "${c.q.trim()}"${c.walk ? '.' : c.mode === 'words' && anyText ? '. Try Inside books.' : c.mode !== 'meaning' && c.info?.meaning ? '. Try By meaning.' : '.'}` : 'Nothing here yet. The workshop fills the catalogue.'}</p>
+                        : (
+                            <div className={`tray lib-spread cat-found ${c.loading ? 'dim' : ''}`}>
+                                {c.walk
+                                    ? c.shelves.map(shelf => (
+                                        <Tile key={shelf.name} className="lib-stack cat-label" label={`${shelf.name}, ${shelf.books} books`} onClick={() => go({ source: c.source, pick: { by: c.walk!, name: shelf.name } })}>
+                                            <strong>{shelf.name}</strong>
+                                            <small>{shelf.books}</small>
+                                        </Tile>
+                                    ))
+                                    : c.books.map(book => (
+                                        <Tile key={book.id} className={`lib-card cat-book ${book.shelved ? 'shelved' : ''}`} label={`${book.title}, ${book.authors}`} onClick={() => g.setLift({ kind: 'book', id: book.id })}>
+                                            <div className="lib-art"><Cover book={book} /></div>
+                                            <strong>{book.title}</strong>
+                                            <small>{book.pages ? `${book.pages}${c.deep && book.pages > 20 ? '+' : ''} ${book.pages === 1 ? 'page' : 'pages'}` : `${c.pick?.by === 'series' && book.seriesIndex != null ? `No. ${book.seriesIndex} · ` : ''}${book.authors || [book.year, c.pick?.by === 'topic' ? '' : book.topic].filter(Boolean).join(' · ')}`}</small>
+                                        </Tile>
+                                    ))}
+                                {left > 0 && <Tile className="lib-stack empty cat-more" label="Deal more" onClick={() => deal(true)}><strong>Deal more</strong><small>{left.toLocaleString()} left</small></Tile>}
+                            </div>
+                        )}
+                </div>
+            </section>
+        </>
+    );
+}
+
+// ---- The workshop card ----
+// Where each source stands, and the controls for the long text-recognition run.
+interface Standing {
+    state: { running: boolean; stage?: string; book?: string; topic?: string; page?: number; pages?: number; pace?: number; left?: number; books?: number; read?: number; second?: number; waiting?: string; at?: number };
+    nights: boolean; order: string[]; busy: boolean;
+    sources: { id: string; name: string; kind: string; online: boolean; books: number; looked: number; vectors: number; withText: number | null; recognised: number; recognisedPages: number; waiting: number | null; waitingPages: number; topics: { name: string; books: number; pages: number }[] }[];
+}
+function Bar({ label, done, of, unit = '' }: { label: string; done: number; of: number; unit?: string }) {
+    return (
+        <>
+            <span>{label}</span>
+            <span className="cat-bar"><i style={{ width: `${of ? Math.min(100, done / of * 100) : 0}%` }} /></span>
+            <span>{done.toLocaleString()}{of !== done ? ` of ${of.toLocaleString()}` : ''}{unit}</span>
+        </>
+    );
+}
+const span = (minutes: number) => minutes < 90 ? `${Math.max(1, Math.round(minutes))} min` : minutes < 36 * 60 ? `${Math.round(minutes / 60)} hours` : `${(minutes / 1440).toFixed(1)} days`;
+export function WorkshopSlip() {
+    const g = useGame();
+    const [seen, setSeen] = useState<Standing | null>(null);
+    const [failed, setFailed] = useState('');
+    const [adding, setAdding] = useState('');
+    useEffect(() => {
+        let live = true;
+        const look = () => libraryCall('/library/catalogue/workshop').then(got => { if (live) { setSeen(got); setFailed(''); } }).catch(error => { if (live) setFailed(String(error?.message || error)); });
+        look();
+        const timer = setInterval(look, 5000);
+        return () => { live = false; clearInterval(timer); };
+    }, []);
+    const tell = (body: Record<string, unknown>) => libraryCall('/library/catalogue/workshop', { method: 'POST', body: JSON.stringify(body) }).then(setSeen).catch(error => g.note(String(error?.message || error), true));
+    if (!seen) return <div className="slip"><p>{failed || 'Looking into the workshop…'}</p><div className="row end"><button onClick={() => g.setLift(null)}>Put down</button></div></div>;
+
+    const { state } = seen;
+    const waitingPages = seen.sources.reduce((sum, source) => sum + source.waitingPages, 0), waitingBooks = seen.sources.reduce((sum, source) => sum + (source.waiting || 0), 0);
+    const topics = seen.sources.flatMap(source => source.topics).filter(topic => topic.name);
+    const first = seen.order.filter(name => topics.some(topic => topic.name === name));
+    return (
+        <div className="slip wide cat-workshop">
+            <h2>Workshop</h2>
+            {seen.sources.map(source => (
+                <div key={source.id} className="cat-stand">
+                    <strong>{source.name}{!source.online && ' · drive away'}</strong>
+                    <div className="cat-bars">
+                        <Bar label="Details" done={source.books} of={source.books} />
+                        <Bar label="Looked inside" done={source.looked} of={source.books} />
+                        <Bar label="Meaning-vectors" done={source.vectors} of={source.books} />
+                        {source.kind === 'folders' && <Bar label="Scans recognised" done={source.recognised} of={source.recognised + (source.waiting || 0)} />}
+                    </div>
+                    <p className="hint">
+                        {(source.withText || 0).toLocaleString()} books came with text inside
+                        {source.kind === 'folders' && `, ${source.recognised.toLocaleString()} were scans now recognised (${source.recognisedPages.toLocaleString()} pages), ${(source.waiting || 0).toLocaleString()} scans wait (${source.waitingPages.toLocaleString()} pages)`}.
+                    </p>
+                </div>
+            ))}
+            <div className="cat-stand">
+                <strong>Text recognition</strong>
+                <p className="who">
+                    {state.running
+                        ? state.waiting === 'night' ? 'Waiting for night (10 pm to 7 am).'
+                            : <>Reading <b>{state.book}</b>{state.topic ? ` (${state.topic})` : ''}, page {state.page?.toLocaleString()} of {state.pages?.toLocaleString()}. {state.pace ? `${state.pace} pages a minute; about ${span(waitingPages / state.pace)} left at this pace.` : ''}</>
+                        : seen.busy ? 'A workshop is still looking inside the books. Recognition can start when it has finished.'
+                        : waitingBooks ? `Stopped. ${waitingBooks.toLocaleString()} scanned books wait, ${waitingPages.toLocaleString()} pages. A stopped run carries on where it left off.` : 'Nothing waits for recognition.'}
+                </p>
+                <div className="row wrap">
+                    {state.running ? <button onClick={() => tell({ action: 'pause' })}>Pause</button> : <button className="gold" disabled={!waitingBooks || seen.busy} onClick={() => tell({ action: 'start' })}>Start</button>}
+                    <button className={`pill ${seen.nights ? 'on' : ''}`} aria-pressed={seen.nights} onClick={() => tell({ action: 'nights', on: !seen.nights })}>Nights only</button>
+                </div>
+                {topics.length > 0 && (
+                    <>
+                        <p className="hint">Topics are read in this order, then the rest from A to Z.</p>
+                        <div className="row wrap">
+                            {first.map((name, at) => <button key={name} className="pill on" title="Take out of the order" onClick={() => tell({ action: 'order', topics: first.filter(other => other !== name) })}>{at + 1}. {name} ✕</button>)}
+                            <select value={adding} aria-label="Add a topic to read first" onChange={e => { if (e.target.value) tell({ action: 'order', topics: [...first, e.target.value] }); setAdding(''); }}>
+                                <option value="">Add a topic to read first…</option>
+                                {topics.filter(topic => !first.includes(topic.name)).map(topic => <option key={topic.name} value={topic.name}>{topic.name} · {topic.books} books, {topic.pages.toLocaleString()} pages</option>)}
+                            </select>
+                        </div>
+                    </>
+                )}
+            </div>
+            <div className="row end"><button onClick={() => g.setLift(null)}>Put down</button></div>
+        </div>
+    );
+}
+
+const size = (bytes: number) => bytes > 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} KB`;
+
+export function BookSlip({ id }: { id: number }) {
+    const g = useGame();
+    const c = useCat();
+    const [book, setBook] = useState<Detail | null>(null);
+    const [failed, setFailed] = useState('');
+    const [all, setAll] = useState(false);
+    useEffect(() => {
+        setBook(null); setFailed(''); setAll(false);
+        const words = cat.mode === 'inside' ? cat.q.trim() : '';
+        libraryCall(`/library/catalogue/books/${id}${words ? `?q=${encodeURIComponent(words)}` : ''}`).then(setBook).catch(error => setFailed(String(error?.message || error)));
+    }, [id]);
+    if (failed) return <div className="slip"><p>{failed}</p><div className="row end"><button onClick={() => g.setLift(null)}>Put down</button></div></div>;
+    if (!book) return <div className="slip"><p>Fetching the book…</p></div>;
+
+    const jump = (by: By, name: string) => { g.setLift(null); go({ source: book.source, pick: { by, name } }); };
+    const link = (format: string) => `${libraryDoor()}/library/catalogue/files/${book.id}/${format}?k=${c.info?.key || ''}`;
+    const long = book.description.length > 420;
+    const pdf = book.files.some(file => file.format === 'PDF');
+    // What the catalogue knows of the words inside this book.
+    const text = !book.looked ? '' : book.recognised ? 'A scan: its text was read by text recognition, so expect some misread words.' : !book.textPages ? (pdf ? 'A scan with no text inside yet: it waits for text recognition, so a search inside books can\'t find it.' : '')
+        : pdf && book.pages && book.textPages < book.pages * 0.6 ? `Text on ${book.textPages.toLocaleString()} of ${book.pages.toLocaleString()} pages; the rest are scans waiting for text recognition.` : '';
+    return (
+        <div className="slip wide lib-slip cat-slip">
+            <div className="cat-top">
+                <div className="cat-cover"><Cover book={book} /></div>
+                <div className="cat-facts">
+                    <h2>{book.title}</h2>
+                    <p>
+                        {book.authors.split(' & ').filter(Boolean).map((name, at) => <span key={name}>{at > 0 && ' & '}<button className="link" onClick={() => jump('author', name)}>{name}</button></span>)}
+                        {book.year ? ` · ${book.year}` : ''}
+                    </p>
+                    {book.topic && <p><button className="link" onClick={() => jump('topic', book.topic)}>{book.topic}</button></p>}
+                    {book.series && <p><button className="link" onClick={() => jump('series', book.series)}>{book.series}</button>{book.seriesIndex != null ? `, no. ${book.seriesIndex}` : ''}</p>}
+                    <p className="hint">{book.sourceName}{book.pages && pdf ? ` · ${book.pages.toLocaleString()} pages` : ''}{book.files.length ? ` · ${book.files.map(file => `${file.format} ${size(file.bytes)}`).join(' · ')}` : ''}</p>
+                </div>
+            </div>
+            {book.description && <p className="cat-about">{all || !long ? book.description : `${book.description.slice(0, 400)}… `}{long && !all && <button className="link" onClick={() => setAll(true)}>more</button>}</p>}
+            {book.inside && (
+                <div className="cat-hits">
+                    <strong>{book.inside.pages ? `Found on ${book.inside.pages.toLocaleString()} ${book.inside.pages === 1 ? (pdf ? 'page' : 'part') : (pdf ? 'pages' : 'parts')}` : 'Not found inside this book'}</strong>
+                    {book.inside.hits.map(hit => (
+                        <p key={hit.n}>
+                            {pdf && book.online ? <a href={`${link('PDF')}#page=${hit.n}`} target="_blank" rel="noreferrer">p. {hit.n}</a> : <span>{pdf ? `p. ${hit.n}` : `part ${hit.n}`}</span>}
+                            {' '}{hit.text.split(/[\u0001\u0002]/).map((piece, at) => at % 2 ? <mark key={at}>{piece}</mark> : piece)}
+                        </p>
+                    ))}
+                </div>
+            )}
+            {text && <p className="hint">{text}</p>}
+            {book.tags.length > 0 && (
+                <div className="row wrap">
+                    {book.tags.slice(0, 14).map(tag => <button key={tag} className="pill" onClick={() => jump('tag', tag)}>{tag}</button>)}
+                </div>
+            )}
+            <p className="hint">
+                {!book.online ? `${book.sourceName} is away: its drive is not connected, so the book can't be opened now.`
+                    : book.shelved ? 'Shelved: this book has an Archon record.'
+                    : 'In the catalogue only: read from its drive, with no Archon record yet.'}
+            </p>
+            <div className="row wrap end">
+                {book.online && book.files.map(file => file.format === 'PDF'
+                    ? <a key={file.format} className="button" href={link(file.format)} target="_blank" rel="noreferrer">Open</a>
+                    : <a key={file.format} className="button" href={link(file.format)} download>Save the {file.format}</a>)}
+                <button onClick={() => g.setLift(null)}>Put down</button>
+            </div>
+        </div>
+    );
+}

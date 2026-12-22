@@ -242,6 +242,8 @@ export type Lift =
     | { kind: 'roomSetup'; room: string }
     | { kind: 'checkRank'; room: string }
     | { kind: 'libItem'; did: string }
+    | { kind: 'book'; id: number }
+    | { kind: 'workshop' }
     | { kind: 'rack' }
     | { kind: 'addChips' }
     | { kind: 'payChips' }

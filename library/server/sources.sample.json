@@ -1,0 +1,18 @@
+[
+  {
+    "id": "fiction",
+    "name": "Fiction",
+    "kind": "calibre",
+    "root": "/Volumes/Drive/Books",
+    "see": "member",
+    "publish": false
+  },
+  {
+    "id": "manuals",
+    "name": "Manuals",
+    "kind": "folders",
+    "root": "/Volumes/Drive/Manuals",
+    "see": "member",
+    "publish": true
+  }
+]

@@ -20,6 +20,7 @@ import ChipsZone, { AddChipsSlip, PayChipsSlip, RackSlip, TipSlip } from './Chip
 import Showdown, { PermitSlip, Permits } from './Showdown';
 import { HoldingBar, PhoneNav, usePhone } from './phone';
 import LibraryTable, { LibItemSlip } from './Library';
+import { BookSlip, WorkshopSlip } from './Catalogue';
 
 export function Zone({ area, title, hint, children, closed, extra }: {
     area: string; title: string; hint?: string; children?: ReactNode; closed?: boolean; extra?: Record<string, unknown>;
@@ -291,6 +292,8 @@ function Lifted() {
     if (lift.kind === 'roomSetup') body = <RoomSetupSlip room={lift.room} />;
     if (lift.kind === 'checkRank') body = <CheckRankSlip room={lift.room} />;
     if (lift.kind === 'libItem') body = <LibItemSlip did={lift.did} />;
+    if (lift.kind === 'book') body = <BookSlip id={lift.id} />;
+    if (lift.kind === 'workshop') body = <WorkshopSlip />;
     if (lift.kind === 'rack') body = <RackSlip />;
     if (lift.kind === 'addChips') body = <AddChipsSlip />;
     if (lift.kind === 'payChips') body = <PayChipsSlip />;

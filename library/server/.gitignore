@@ -3,3 +3,9 @@ node_modules
 door-state.json
 door.log
 door-index.json
+sources.json
+catalogue.db*
+catalogue-covers
+catalogue-text.db*
+workshop.log
+.workshop

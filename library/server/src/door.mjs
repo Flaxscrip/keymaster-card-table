@@ -71,6 +71,7 @@ export function readConfig(env = process.env) {
         categories: (env.LIBRARY_CATEGORIES || '').split(',').map(c => c.trim()).filter(Boolean),
         // The catalogue of sources read in place (see catalogue.mjs and workshop.mjs).
         sourcesPath: env.LIBRARY_SOURCES || './sources.json',
+        videoSeats: Number(env.LIBRARY_VIDEO_SEATS) || 3, // videos the door will repack or convert at once
         cataloguePath: env.LIBRARY_CATALOGUE || './catalogue.db',
         textPath: env.LIBRARY_TEXT || './catalogue-text.db',
         coverDir: env.LIBRARY_COVERS || './catalogue-covers',

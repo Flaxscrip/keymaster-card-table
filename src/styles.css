@@ -1159,3 +1159,9 @@ body[data-held='item'] [data-accepts~='item'] { outline: 3px solid #f6dc8f; outl
 .lib-category::before { width: 28px; background: var(--gold); border-color: var(--gold); }
 .lib-wide { flex-basis: 100%; }
 .lib-facts small { color: var(--ink-soft); }
+
+/* Video in the catalogue: a show is a stack of episodes; a lifted video can be played. */
+.cat-show { box-shadow: 3px 3px 0 #e9dfc0, 4px 4px 0 #9c8552, 7px 7px 0 #e9dfc0, 8px 8px 0 #9c8552; }
+.cat-player video { display: block; width: 100%; max-height: 62vh; background: #000; border-radius: 5px; }
+.cat-seek { display: flex; align-items: center; gap: 10px; margin-top: 6px; font-variant-numeric: tabular-nums; font-size: 0.85rem; }
+.cat-seek input { flex: 1; accent-color: var(--gold-dark, #b8923a); }

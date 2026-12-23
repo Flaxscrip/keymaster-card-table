@@ -38,6 +38,22 @@ npm run dev                  # http://localhost:4250
 
 `npm run build` type-checks and builds to `dist/`.
 
+### Start by itself on a Mac
+
+`service/mac/install.sh install` adds three login services (launchd agents):
+the Library's private node, the Library door and the Table. They start when
+you log in and the door and the Table are brought back if they stop.
+The Table is served built and compressed (`service/serve.mjs`), which opens
+far faster on a tablet or phone than the development server: run
+`npm run build` after changing its code and the next visit gets the new one.
+`service/mac/install.sh status` shows them; `remove` takes them out. Logs are
+in `~/Library/Logs/card-table`.
+
+macOS asks once whether `node` may read each protected place a service
+touches: the project folder if it is in Documents, and any external drive the
+Library reads. Until you answer, the service waits. If no question appears,
+allow it under System Settings → Privacy & Security → Files and Folders.
+
 ## Things to know
 
 - **Chips are real bitcoin** where the node's Lightning runs on mainnet, and the node holds

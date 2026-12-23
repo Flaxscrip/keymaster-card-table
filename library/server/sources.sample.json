@@ -14,5 +14,16 @@
     "root": "/Volumes/Drive/Manuals",
     "see": "member",
     "publish": true
+  },
+  {
+    "id": "video",
+    "name": "Video",
+    "kind": "video",
+    "root": "/Volumes/Drive/Video",
+    "see": "member",
+    "publish": false,
+    "skip": [
+      "Home videos"
+    ]
   }
 ]

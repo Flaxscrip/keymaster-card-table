@@ -10,7 +10,8 @@
 // Needs Node 22.13 or later for node:sqlite.
 import { DatabaseSync } from 'node:sqlite';
 import { createReadStream, existsSync, openSync, readFileSync } from 'node:fs';
-import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { randomBytes } from 'node:crypto';
 import { execFile, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -18,18 +19,21 @@ import path from 'node:path';
 
 const LEVELS = ['member', 'moderator', 'admin', 'owner'];
 const atLeast = (level, wanted) => LEVELS.indexOf(level) >= LEVELS.indexOf(wanted);
-const TYPES = { epub: 'application/epub+zip', pdf: 'application/pdf', txt: 'text/plain; charset=utf-8', html: 'text/html; charset=utf-8', mobi: 'application/x-mobipocket-ebook', azw: 'application/vnd.amazon.ebook' };
+const VIDEO_TYPES = { mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', mkv: 'video/x-matroska', webm: 'video/webm', avi: 'video/x-msvideo', wmv: 'video/x-ms-wmv', mpg: 'video/mpeg', mpeg: 'video/mpeg', ts: 'video/mp2t' };
+const TYPES = { ...VIDEO_TYPES, epub: 'application/epub+zip', pdf: 'application/pdf', txt: 'text/plain; charset=utf-8', html: 'text/html; charset=utf-8', mobi: 'application/x-mobipocket-ebook', azw: 'application/vnd.amazon.ebook' };
 
 export function readSources(file) {
     if (!file || !existsSync(file)) return [];
     const listed = JSON.parse(readFileSync(file, 'utf8'));
     return listed.map(source => {
         if (!/^[a-z0-9-]{1,40}$/.test(source.id || '')) throw new Error(`A source needs an id of small letters, digits and dashes: ${JSON.stringify(source.id)}`);
-        if (!['calibre', 'folders'].includes(source.kind)) throw new Error(`Source ${source.id}: kind must be "calibre" (a Calibre library) or "folders" (PDFs in topic folders)`);
+        if (!['calibre', 'folders', 'video'].includes(source.kind)) throw new Error(`Source ${source.id}: kind must be "calibre" (a Calibre library), "folders" (PDFs in topic folders) or "video" (films and shows in folders)`);
         if (!source.root || !path.isAbsolute(source.root)) throw new Error(`Source ${source.id}: root must be a full path`);
         return {
             id: source.id, name: String(source.name || source.id), kind: source.kind, root: path.resolve(source.root),
             see: LEVELS.includes(source.see) ? source.see : 'member', publish: source.publish === true,
+            // Top folders of the source that are left out of the catalogue.
+            skip: Array.isArray(source.skip) ? source.skip.map(String) : [],
         };
     });
 }
@@ -55,7 +59,9 @@ export function openCatalogue(file) {
     `);
     // Added after the first version: how much of a book's text is in the text index.
     const has = new Set(db.prepare('pragma table_info(book)').all().map(column => column.name));
-    for (const [name, type] of [['pages', 'integer'], ['text_pages', 'integer'], ['text_quality', 'real'], ['text_at', 'text'], ['recog_at', 'text'], ['recog_pages', 'integer']]) if (!has.has(name)) db.exec(`alter table book add column ${name} ${type}`);
+    for (const [name, type] of [['pages', 'integer'], ['text_pages', 'integer'], ['text_quality', 'real'], ['text_at', 'text'], ['recog_at', 'text'], ['recog_pages', 'integer'],
+        // For video: part is 1 for an episode and 2 for the show it belongs to; art is the poster's file; minutes is the running time.
+        ['part', 'integer'], ['art', 'text'], ['minutes', 'integer']]) if (!has.has(name)) db.exec(`alter table book add column ${name} ${type}`);
     db.exec('create index if not exists book_topic on book (source, topic)');
     const find = db.prepare(`select sql from sqlite_master where name = 'find'`).get()?.sql || '';
     if (!/\btopic\b/.test(find)) {
@@ -139,9 +145,12 @@ export function mountCatalogue(app, { config, needs, json, tickets, fail, ticket
 
     const card = row => ({
         id: row.id, source: row.source, title: row.title, authors: row.authors || '', series: row.series || '', seriesIndex: row.series_index,
-        year: row.year, topic: row.topic || '', cover: !!row.cover, shelved: !!row.did,
+        year: row.year, topic: row.topic || '', cover: !!row.cover, shelved: !!row.did, part: row.part || 0,
+        // A show's card says how many episodes are stacked under it.
+        ...(row.part === 2 ? { episodes: db.prepare('select count(*) n from book where source = ? and series = ? and part = 1').get(row.source, row.title).n } : {}),
     });
-    const CARD = 'b.id, b.source, b.title, b.authors, b.series, b.series_index, b.year, b.topic, b.cover, b.did';
+    const CARD = 'b.id, b.source, b.title, b.authors, b.series, b.series_index, b.year, b.topic, b.cover, b.did, b.part';
+    const WHOLE = 'coalesce(part, 0) <> 1'; // not an episode: episodes are counted and shown under their show
 
     app.get('/library/catalogue', needs('member'), (req, res) => {
         try {
@@ -149,7 +158,7 @@ export function mountCatalogue(app, { config, needs, json, tickets, fail, ticket
                 key: keyFor(req.who.level),
                 meaning: !!config.ollama,
                 sources: open(req.who.level).map(source => {
-                    const n = db.prepare(`select count(*) books, count(vec) vectors, count(distinct series) series, count(distinct topic) topics,
+                    const n = db.prepare(`select sum(${WHOLE}) books, sum(part = 1) episodes, count(vec) vectors, count(distinct series) series, count(distinct topic) topics,
                         count(text_at) looked, sum(text_pages > 0) withText, sum(text_pages) textPages,
                         (select count(distinct a.name) from author a join book x on x.id = a.book where x.source = ?) authors,
                         (select count(distinct t.name) from tag t join book x on x.id = t.book where x.source = ?) tags from book where source = ?`).get(source.id, source.id, source.id);
@@ -268,6 +277,8 @@ export function mountCatalogue(app, { config, needs, json, tickets, fail, ticket
                 const rows = db.prepare(`select ${CARD} from find join book b on b.id = find.rowid where find match ? and ${where.join(' and ')} order by bm25(find, 10, 8, 6, 3, 4, 1) limit ? offset ?`).all(match, ...args, limit, offset);
                 return res.json({ total, books: rows.map(card) });
             }
+            // Walking the shelves, a show is one card; its episodes come out when it is picked.
+            if (!req.query.series) where.push(`coalesce(b.part, 0) <> 1`);
             const total = db.prepare(`select count(*) n from book b where ${where.join(' and ')}`).get(...args).n;
             const order = req.query.series ? 'b.series_index, b.sort' : 'b.author_sort, b.series, b.series_index, b.sort';
             const rows = db.prepare(`select ${CARD} from book b where ${where.join(' and ')} order by ${order} limit ? offset ?`).all(...args, limit, offset);
@@ -295,7 +306,7 @@ export function mountCatalogue(app, { config, needs, json, tickets, fail, ticket
             res.json({
                 ...card(row), description: row.description || '', tags: row.tags ? row.tags.split('\u001f') : [],
                 sourceName: source.name, kind: source.kind, publish: source.publish, online: online(source),
-                pages: row.pages, textPages: row.text_pages, looked: !!row.text_at, recognised: !!row.recog_at, inside,
+                minutes: row.minutes, pages: row.pages, textPages: row.text_pages, looked: !!row.text_at, recognised: !!row.recog_at, inside,
                 files: db.prepare('select format, bytes from file where book = ? order by format').all(row.id),
             });
         } catch (error) {
@@ -314,7 +325,7 @@ export function mountCatalogue(app, { config, needs, json, tickets, fail, ticket
         nights: getNote(db, 'workshop:nights') === '1',
         order: JSON.parse(getNote(db, 'workshop:order') || '[]'),
         sources: sources.map(source => {
-            const n = db.prepare(`select count(*) books, count(text_at) looked, count(vec) vectors, sum(text_pages > 0 and recog_at is null) withText, count(recog_at) recognised,
+            const n = db.prepare(`select count(*) books, sum(${WHOLE}) whole, count(text_at) looked, count(vec) vectors, sum(text_pages > 0 and recog_at is null) withText, count(recog_at) recognised,
                 coalesce(sum(recog_pages), 0) recognisedPages, sum(${WAITING.replaceAll('b.', '')}) waiting, coalesce(sum(case when ${WAITING.replaceAll('b.', '')} then pages - coalesce(text_pages, 0) end), 0) waitingPages
                 from book where source = ?`).get(source.id);
             const topics = source.kind === 'folders' ? db.prepare(`select b.topic name, count(*) books, sum(b.pages - coalesce(b.text_pages, 0)) pages from book b where b.source = ? and ${WAITING} group by b.topic order by b.topic`).all(source.id) : [];
@@ -359,6 +370,7 @@ export function mountCatalogue(app, { config, needs, json, tickets, fail, ticket
         const source = byId[row.source];
         const from = source.kind === 'folders'
             ? inside(source, row.folder, db.prepare(`select name from file where book = ? and format = 'PDF'`).get(row.id)?.name || '-')
+            : source.kind === 'video' ? inside(source, row.folder, row.art || db.prepare('select name from file where book = ?').get(row.id)?.name || '-')
             : inside(source, row.folder, 'cover.jpg');
         if (!from || !existsSync(from)) return null;
         const job = easel.then(async () => {
@@ -390,6 +402,21 @@ export function mountCatalogue(app, { config, needs, json, tickets, fail, ticket
                 return kept;
             }
             const { createCanvas, loadImage } = await import('@napi-rs/canvas');
+            if (source.kind === 'video' && !row.art) {
+                // No poster beside the video: a frame from a few minutes in. A dark
+                // scene makes a poor card, so a few places are tried and the one
+                // with the most in it is kept.
+                const trial = path.join(coverDir, `${row.id}.try.jpg`);
+                let best = 0;
+                for (const at of ['240', '600', '90', '5']) {
+                    const drawn = await new Promise(done => execFile('ffmpeg', ['-v', 'error', '-y', '-ss', at, '-i', from, '-frames:v', '1', '-vf', 'scale=300:-2', '-q:v', '4', trial], { timeout: 60_000 }, error => done(!error)));
+                    const bytes = drawn && existsSync(trial) ? (await stat(trial)).size : 0;
+                    if (bytes > best) { best = bytes; await writeFile(kept, await readFile(trial)); }
+                    if (best > 9000) break;
+                }
+                await rm(trial, { force: true });
+                return best ? kept : null;
+            }
             const picture = await loadImage(await readFile(from));
             const scale = Math.min(1, 300 / picture.width);
             const canvas = createCanvas(Math.max(1, Math.round(picture.width * scale)), Math.max(1, Math.round(picture.height * scale)));
@@ -445,5 +472,141 @@ export function mountCatalogue(app, { config, needs, json, tickets, fail, ticket
         } catch (error) {
             fail(res, 500, String(error?.message || error));
         }
+    });
+
+    // ---- Playing a video ----
+    // A browser plays MP4 with H.264 picture and AAC sound as it is, from the
+    // files route above. Anything else goes through ffmpeg while it plays:
+    // repacked when only the wrapping is wrong (cheap), converted when the
+    // picture or sound is in a form browsers refuse (a few cores per viewer).
+    const SOUND = new Set(['aac', 'mp3']);
+    const probe = file => new Promise(done => execFile('ffprobe', ['-v', 'error', '-show_entries', 'format=duration:stream=codec_type,codec_name,height,pix_fmt', '-of', 'json', file], { timeout: 30_000 }, (error, out) => {
+        try {
+            const seen = JSON.parse(out), picture = seen.streams.find(s => s.codec_type === 'video' && !['mjpeg', 'png'].includes(s.codec_name)), sound = seen.streams.find(s => s.codec_type === 'audio');
+            done(error || !picture ? null : { duration: Math.round(Number(seen.format.duration) || 0), picture: picture.codec_name, eight: !/10|12/.test(picture.pix_fmt || ''), height: picture.height, sound: sound?.codec_name || '' });
+        } catch { done(null); }
+    }));
+    const planFor = (seen, ext) => {
+        const pictureOk = seen.picture === 'h264' && seen.eight, soundOk = !seen.sound || SOUND.has(seen.sound);
+        return { ...seen, soundOk, how: pictureOk && soundOk && ['mp4', 'm4v', 'mov'].includes(ext) ? 'direct' : pictureOk || seen.picture === 'hevc' ? 'repack' : 'convert' };
+    };
+    const videoOf = async (id, level) => {
+        const row = bookFor(id, level), source = row && byId[row.source];
+        if (!row || source.kind !== 'video') return { status: 404, message: 'No such video here.' };
+        const kept = db.prepare('select name, format from file where book = ?').get(row.id);
+        if (!kept) return { status: 404, message: 'Nothing to play: pick an episode.' };
+        if (!online(source)) return { status: 503, message: `${source.name} is away: its drive is not connected.` };
+        const full = inside(source, row.folder, kept.name);
+        if (!full || !existsSync(full)) return { status: 404, message: 'The file is not where the catalogue says. Run the workshop again.' };
+        return { row, full, ext: kept.format.toLowerCase() };
+    };
+    app.get('/library/catalogue/watch/:id', needs('member'), async (req, res) => {
+        try {
+            const video = await videoOf(req.params.id, req.who.level);
+            if (video.status) return fail(res, video.status, video.message);
+            const seen = await probe(video.full);
+            if (!seen) return fail(res, 502, 'This file could not be read as a video.');
+            const plan = planFor(seen, video.ext), { how, duration, picture, sound, height } = plan;
+            const answer = { how, duration, picture, sound, height, format: video.ext.toUpperCase() };
+            // A browser that plays HLS itself (Safari, and every browser on an iPhone or iPad) asks for that instead of one long stream.
+            if (req.query.hls && how !== 'direct') {
+                const made = await startHls(video, seen, plan, Number(req.query.t) || 0, req.query.v === 'h264', `${req.get('authorization') || ''} ${video.row.id}`);
+                if (made.status) return fail(res, made.status, made.message);
+                answer.hls = `/library/catalogue/hls/${made.token}/index.m3u8`;
+            }
+            res.json(answer);
+        } catch (error) {
+            fail(res, 500, String(error?.message || error));
+        }
+    });
+    // Which H.264 encoder this machine has: the Mac's own chip where there is one.
+    let encoder;
+    const encoderArgs = () => encoder ||= new Promise(done => execFile('ffmpeg', ['-hide_banner', '-encoders'], (error, out) => done(/h264_videotoolbox/.test(out || '')
+        ? ['-c:v', 'h264_videotoolbox', '-b:v', '5M', '-pix_fmt', 'yuv420p'] : ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-pix_fmt', 'yuv420p'])));
+    let playing = 0;
+    const SEATS = Math.max(1, Number(config.videoSeats) || 3);
+    app.get('/library/catalogue/stream/:id', async (req, res) => {
+        try {
+            const level = levelOfKey(req);
+            if (!level) return fail(res, 401, 'Sign in first.');
+            const video = await videoOf(req.params.id, level);
+            if (video.status) return fail(res, video.status, video.message);
+            const seen = await probe(video.full);
+            if (!seen) return fail(res, 502, 'This file could not be read as a video.');
+            if (playing >= SEATS) return fail(res, 503, 'Too many videos are being prepared at once. Try again in a moment.');
+            const plan = planFor(seen, video.ext), from = Math.max(0, Math.min(Number(req.query.t) || 0, Math.max(0, seen.duration - 5)));
+            // A browser that can't show HEVC asks for H.264 instead.
+            const copy = plan.how !== 'convert' && !(seen.picture === 'hevc' && req.query.v === 'h264');
+            const args = ['-v', 'error', '-nostdin', '-ss', String(from), '-i', video.full, '-map', '0:v:0', '-map', '0:a:0?', '-sn', '-dn',
+                ...(copy ? ['-c:v', 'copy', ...(seen.picture === 'hevc' ? ['-tag:v', 'hvc1'] : [])] : [...await encoderArgs(), '-vf', 'scale=-2:min(1080\\,ih)']),
+                ...(plan.soundOk ? ['-c:a', 'copy'] : ['-c:a', 'aac', '-b:a', '192k', '-ac', '2']),
+                '-movflags', 'frag_keyframe+empty_moov+default_base_moof', '-f', 'mp4', 'pipe:1'];
+            const maker = spawn('ffmpeg', args, { stdio: ['ignore', 'pipe', 'ignore'] });
+            playing++;
+            let over = false;
+            const done = () => { if (!over) { over = true; playing--; } maker.kill('SIGKILL'); };
+            maker.on('error', () => { done(); if (!res.headersSent) fail(res, 502, 'ffmpeg is needed to play this video, and it did not start.'); else res.destroy(); });
+            maker.on('close', done);
+            res.on('close', done);
+            res.set('content-type', 'video/mp4').set('cache-control', 'no-store');
+            maker.stdout.pipe(res);
+        } catch (error) {
+            fail(res, 500, String(error?.message || error));
+        }
+    });
+
+    // ---- HLS: the same repacking or converting, in pieces ----
+    // Safari, and every browser on an iPhone or iPad, will not play one long
+    // stream with no end in sight; it plays HLS, a list of short pieces. ffmpeg
+    // writes the pieces to a temporary folder a little ahead of the viewer, and
+    // they are thrown away when the viewer moves elsewhere or goes quiet.
+    const hls = new Map(); // token -> { dir, maker, owner, touched }
+    const HLS_IDLE = 10 * 60_000;
+    const endHls = token => {
+        const session = hls.get(token);
+        if (!session) return;
+        hls.delete(token);
+        if (!session.over) { session.over = true; playing--; }
+        session.maker.kill('SIGKILL');
+        rm(session.dir, { recursive: true, force: true }).catch(() => {});
+    };
+    // Folders left by a door that was stopped while someone was watching.
+    readdir(tmpdir()).then(names => names.filter(name => name.startsWith('library-hls-')).forEach(name => rm(path.join(tmpdir(), name), { recursive: true, force: true }).catch(() => {}))).catch(() => {});
+    setInterval(() => { for (const [token, session] of hls) if (Date.now() - session.touched > HLS_IDLE) endHls(token); }, 30_000).unref();
+    async function startHls(video, seen, plan, t, wantH264, owner) {
+        // Moving to another place in the video starts again from there: the earlier pieces are no longer wanted.
+        for (const [token, session] of hls) if (session.owner === owner) endHls(token);
+        if (playing >= SEATS) return { status: 503, message: 'Too many videos are being prepared at once. Try again in a moment.' };
+        const from = Math.max(0, Math.min(t, Math.max(0, seen.duration - 5)));
+        const copy = plan.how !== 'convert' && !(seen.picture === 'hevc' && wantH264);
+        const dir = await mkdtemp(path.join(tmpdir(), 'library-hls-')), token = randomBytes(24).toString('hex');
+        // Read at twice the speed of watching after a first burst, so the folder holds little more than what was watched.
+        const args = ['-v', 'error', '-nostdin', '-readrate', '2', '-readrate_initial_burst', '30', '-ss', String(from), '-i', video.full, '-map', '0:v:0', '-map', '0:a:0?', '-sn', '-dn',
+            ...(copy ? ['-c:v', 'copy', ...(seen.picture === 'hevc' ? ['-tag:v', 'hvc1'] : [])] : [...await encoderArgs(), '-vf', 'scale=-2:min(1080\\,ih)', '-force_key_frames', 'expr:gte(t,n_forced*4)']),
+            ...(plan.soundOk ? ['-c:a', 'copy'] : ['-c:a', 'aac', '-b:a', '192k', '-ac', '2']),
+            '-f', 'hls', '-hls_time', '4', '-hls_playlist_type', 'event', '-hls_segment_type', 'fmp4', '-hls_flags', 'independent_segments', '-hls_fmp4_init_filename', 'init.mp4',
+            '-hls_segment_filename', path.join(dir, 's%05d.m4s'), path.join(dir, 'index.m3u8')];
+        const maker = spawn('ffmpeg', args, { stdio: 'ignore' });
+        const session = { dir, maker, owner, touched: Date.now(), over: false, ended: false };
+        playing++;
+        hls.set(token, session);
+        maker.on('error', () => endHls(token));
+        // When ffmpeg has written the last piece its seat is free; the pieces stay until the viewer is done.
+        maker.on('close', () => { session.ended = true; if (!session.over) { session.over = true; playing--; } });
+        for (let waited = 0; waited < 20_000 && hls.has(token); waited += 200) {
+            if (existsSync(path.join(dir, 'index.m3u8'))) return { token };
+            if (session.ended) break;
+            await new Promise(done => setTimeout(done, 200));
+        }
+        endHls(token);
+        return { status: 502, message: 'This video could not be prepared for playing.' };
+    }
+    const HLS_TYPES = { m3u8: 'application/vnd.apple.mpegurl', mp4: 'video/mp4', m4s: 'video/iso.segment' };
+    // The address of a list is long, random and short-lived: knowing it is the permission to watch.
+    app.get('/library/catalogue/hls/:token/:file', (req, res) => {
+        const session = hls.get(req.params.token), name = String(req.params.file);
+        if (!session || !/^(index\.m3u8|init\.mp4|s\d{5}\.m4s)$/.test(name)) return fail(res, 404, 'This video is no longer being prepared. Play it again.');
+        session.touched = Date.now();
+        res.sendFile(path.join(session.dir, name), { headers: { 'content-type': HLS_TYPES[name.split('.').pop()], 'cache-control': 'no-store' } }, error => { if (error && !res.headersSent) fail(res, 404, 'Not ready yet.'); });
     });
 }

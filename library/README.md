@@ -185,9 +185,21 @@ giving each one an Archon record. Design and measurements:
   it.
 - A book in the catalogue has **no Archon record** until a member shelves it.
   Shelving is not built yet.
+- A **video** source (`"kind": "video"`) is films and shows in folders. The
+  top folder is the section. Details come from the `.nfo` files and posters
+  that Kodi, Jellyfin and Emby leave beside a video, or from the file name
+  where there are none. A show is one card with its episodes under it, even
+  when its seasons sit in several folders. `"skip"` lists top folders to
+  leave out. A video a browser plays as it is (MP4 with H.264 and AAC) comes
+  straight from its file; any other is repacked or converted by ffmpeg while
+  it plays, a few at a time (`LIBRARY_VIDEO_SEATS`). Safari, and every
+  browser on an iPhone or iPad, gets it as HLS (short pieces written to a
+  temporary folder), because they refuse one long stream; the player asks
+  the browser which it can play. Subtitles are not read
+  yet.
 - On the table, a library with sources opens on the catalogue; "Shelved"
   goes to the items filed the usual way.
 
 Needs Node 22.13 or later (`node:sqlite`) poppler (`pdftotext`,
-`pdftoppm`) for PDFs, and `tesseract` for text recognition. `node test/catalogue-check.mjs`
+`pdftoppm`) for PDFs, `tesseract` for text recognition, and `ffmpeg` with `ffprobe` for video. `node test/catalogue-check.mjs`
 exercises the routes against the local catalogue.

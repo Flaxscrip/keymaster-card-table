@@ -7,15 +7,19 @@ import { useGame } from './game';
 import { Tile } from './CardRoom';
 import { libraryCall, libraryDoor } from './Library';
 
-interface Source { id: string; name: string; books: number; authors: number; series: number; tags: number; topics: number; vectors: number; looked: number; withText: number | null; textPages: number | null; online: boolean; publish: boolean; read: string | null }
-interface Book { id: number; source: string; title: string; authors: string; series: string; seriesIndex: number | null; year: number | null; topic: string; cover: boolean; shelved: boolean; pages?: number; first?: number }
+interface Source { id: string; name: string; kind: string; episodes: number | null; books: number; authors: number; series: number; tags: number; topics: number; vectors: number; looked: number; withText: number | null; textPages: number | null; online: boolean; publish: boolean; read: string | null }
+interface Book { id: number; source: string; title: string; authors: string; series: string; seriesIndex: number | null; year: number | null; topic: string; cover: boolean; shelved: boolean; part?: number; episodes?: number; pages?: number; first?: number }
 interface Detail extends Omit<Book, 'pages'> {
     description: string; tags: string[]; sourceName: string; kind: string; publish: boolean; online: boolean; files: { format: string; bytes: number }[];
-    pages: number | null; textPages: number | null; looked: boolean; recognised: boolean; inside: { pages: number; hits: { n: number; text: string }[] } | null;
+    minutes: number | null; pages: number | null; textPages: number | null; looked: boolean; recognised: boolean; inside: { pages: number; hits: { n: number; text: string }[] } | null;
 }
 type By = 'topic' | 'author' | 'series' | 'tag';
 type Many = 'topics' | 'authors' | 'series' | 'tags';
 const BY: { by: By; label: string; many: Many }[] = [{ by: 'topic', label: 'By topic', many: 'topics' }, { by: 'author', label: 'By author', many: 'authors' }, { by: 'series', label: 'By series', many: 'series' }, { by: 'tag', label: 'By tag', many: 'tags' }];
+// A video source has the same shelves under other names.
+const VIDEO_BY: Record<By, { label: string; many: string }> = { topic: { label: 'By section', many: 'sections' }, author: { label: 'By director', many: 'directors' }, series: { label: 'By show or set', many: 'shows and sets' }, tag: { label: 'By genre', many: 'genres' } };
+const named = (by: By, kind?: string) => kind === 'video' ? VIDEO_BY[by] : { label: BY.find(entry => entry.by === by)!.label, many: BY.find(entry => entry.by === by)!.many as string };
+const episodeOf = (index: number | null) => index == null ? '' : index >= 1000 ? `S${Math.floor(index / 1000)} E${index % 1000}` : `Extra ${index}`;
 type Mode = 'words' | 'inside' | 'meaning';
 const PAGE = 48;
 
@@ -102,13 +106,15 @@ export function CatalogueZones({ onShelf, shelved, admin }: { onShelf: () => voi
         return () => clearTimeout(timer);
     }, [typed]);
 
-    const sourceName = sources.find(source => source.id === c.source)?.name;
-    const many = BY.find(entry => entry.by === c.walk)?.many;
+    const here = sources.find(source => source.id === c.source), sourceName = here?.name;
+    const kindOf = (id: string) => sources.find(source => source.id === id)?.kind;
+    const many = c.walk ? named(c.walk, here?.kind).many : '';
+    const things = here?.kind === 'video' ? (c.pick?.by === 'series' && c.books.some(book => book.part === 1) ? ['episode', 'episodes'] : ['title', 'titles']) : ['book', 'books'];
     const left = c.walk ? c.total - c.shelves.length : c.total - c.books.length;
     const count = c.loading && !c.books.length && !c.shelves.length ? 'Looking…'
         : c.walk ? `${c.total.toLocaleString()} ${many}`
         : c.closest ? `The ${c.total} closest by meaning`
-        : `${c.total.toLocaleString()} ${c.total === 1 ? 'book' : 'books'}${c.q.trim() && c.mode === 'inside' ? (c.deep ? ' with the best pages; more may match' : ' with these words inside') : ''}`;
+        : `${c.total.toLocaleString()} ${c.total === 1 ? things[0] : things[1]}${c.q.trim() && c.mode === 'inside' ? (c.deep ? ' with the best pages; more may match' : ' with these words inside') : ''}`;
     const anyText = sources.some(source => (source.textPages || 0) > 0);
     const modes: { mode: Mode; label: string }[] = [{ mode: 'words', label: 'Titles' }, ...(anyText ? [{ mode: 'inside' as Mode, label: 'Inside books' }] : []), ...(c.info?.meaning ? [{ mode: 'meaning' as Mode, label: 'By meaning' }] : [])];
 
@@ -125,7 +131,7 @@ export function CatalogueZones({ onShelf, shelved, admin }: { onShelf: () => voi
                             </button>
                             {BY.filter(entry => source[entry.many] > 0).map(entry => (
                                 <button key={entry.by} className={c.source === source.id && (c.walk === entry.by || c.pick?.by === entry.by) ? 'on' : ''} onClick={() => { go({ source: source.id, walk: entry.by }); toSpread(); }}>
-                                    <span>{entry.label}</span><span>{source[entry.many].toLocaleString()}</span>
+                                    <span>{named(entry.by, source.kind).label}</span><span>{source[entry.many].toLocaleString()}</span>
                                 </button>
                             ))}
                         </div>
@@ -134,7 +140,7 @@ export function CatalogueZones({ onShelf, shelved, admin }: { onShelf: () => voi
                         <button className="head" onClick={onShelf}><span>Shelved</span><span>{shelved.toLocaleString()}</span></button>
                     </div>
                     {admin && <div className="cat-source"><button className="head" onClick={() => g.setLift({ kind: 'workshop' })}><span>Workshop</span><span>⚙</span></button></div>}
-                    <p className="felt-note small">Books are read in place from their drive. Shelved ones also have an Archon record.</p>
+                    <p className="felt-note small">Everything here is read in place from its drive. Shelved ones also have an Archon record.</p>
                 </div>
             </section>
 
@@ -146,7 +152,7 @@ export function CatalogueZones({ onShelf, shelved, admin }: { onShelf: () => voi
                 <div className="zone-body">
                     <form className="lib-form cat-search" role="search" onSubmit={e => { e.preventDefault(); put({ q: typed }); deal(); }}>
                         <input type="search" value={typed} onChange={e => setTyped(e.target.value)} maxLength={300} aria-label={c.walk ? `Find among the ${many}` : 'Search the catalogue'}
-                            placeholder={c.walk ? `Find among the ${many}` : c.mode === 'meaning' ? 'Describe the book: a lonely robot learning to be human' : c.mode === 'inside' ? 'Words from inside the books: marbled paper edges' : 'Title, author, series, topic, tag or a word from the description'} />
+                            placeholder={c.walk ? `Find among the ${many}` : c.mode === 'meaning' ? 'Describe the book: a lonely robot learning to be human' : c.mode === 'inside' ? 'Words from inside the books: marbled paper edges' : here?.kind === 'video' ? 'Title, director, show, genre or a word from the plot' : 'Title, author, series, topic, tag or a word from the description'} />
                         {!c.walk && modes.length > 1 && (
                             <div className="cat-modes" role="group" aria-label="Where to search">
                                 {modes.map(one => <button key={one.mode} type="button" className={`pill ${c.mode === one.mode ? 'on' : ''}`} aria-pressed={c.mode === one.mode} onClick={() => { put({ mode: one.mode }); if (cat.q.trim()) deal(); }}>{one.label}</button>)}
@@ -155,7 +161,7 @@ export function CatalogueZones({ onShelf, shelved, admin }: { onShelf: () => voi
                     </form>
                     <div className="lib-crumbs cat-where">
                         <button className={!c.walk && !c.pick ? 'on' : ''} onClick={() => go({ source: c.source })}>{sourceName || 'Everything'}</button>
-                        {(c.walk || c.pick) && <>▸<button className={c.walk ? 'on' : ''} onClick={() => go({ source: c.source, walk: (c.walk || c.pick!.by) })}>{BY.find(entry => entry.by === (c.walk || c.pick!.by))!.label}</button></>}
+                        {(c.walk || c.pick) && <>▸<button className={c.walk ? 'on' : ''} onClick={() => go({ source: c.source, walk: (c.walk || c.pick!.by) })}>{named(c.walk || c.pick!.by, here?.kind).label}</button></>}
                         {c.pick && <>▸<button className="on" onClick={() => go({ source: c.source, pick: c.pick })}>{c.pick.name}</button></>}
                     </div>
                     {c.error ? <p className="felt-note">{c.error} <button className="felt-link" onClick={() => deal()}>Try again</button></p>
@@ -170,10 +176,13 @@ export function CatalogueZones({ onShelf, shelved, admin }: { onShelf: () => voi
                                         </Tile>
                                     ))
                                     : c.books.map(book => (
-                                        <Tile key={book.id} className={`lib-card cat-book ${book.shelved ? 'shelved' : ''}`} label={`${book.title}, ${book.authors}`} onClick={() => g.setLift({ kind: 'book', id: book.id })}>
+                                        // A show is a stack: picking it up deals its episodes.
+                                        <Tile key={book.id} className={`lib-card cat-book ${book.shelved ? 'shelved' : ''} ${book.part === 2 ? 'cat-show' : ''} ${book.part === 1 ? 'cat-episode' : ''}`} label={`${book.title}, ${book.part === 2 ? `${book.episodes} episodes` : book.authors}`}
+                                            onClick={() => book.part === 2 ? go({ source: book.source, pick: { by: 'series', name: book.title } }) : g.setLift({ kind: 'book', id: book.id })}>
                                             <div className="lib-art"><Cover book={book} /></div>
                                             <strong>{book.title}</strong>
-                                            <small>{book.pages ? `${book.pages}${c.deep && book.pages > 20 ? '+' : ''} ${book.pages === 1 ? 'page' : 'pages'}` : `${c.pick?.by === 'series' && book.seriesIndex != null ? `No. ${book.seriesIndex} · ` : ''}${book.authors || [book.year, c.pick?.by === 'topic' ? '' : book.topic].filter(Boolean).join(' · ')}`}</small>
+                                            <small>{book.part === 2 ? `${book.episodes} episodes` : book.part === 1 ? `${c.pick?.by === 'series' ? '' : `${book.series} · `}${episodeOf(book.seriesIndex)}`
+                                                : kindOf(book.source) === 'video' ? [book.year, book.authors].filter(Boolean).join(' · ') : book.pages ? `${book.pages}${c.deep && book.pages > 20 ? '+' : ''} ${book.pages === 1 ? 'page' : 'pages'}` : `${c.pick?.by === 'series' && book.seriesIndex != null ? `No. ${book.seriesIndex} · ` : ''}${book.authors || [book.year, c.pick?.by === 'topic' ? '' : book.topic].filter(Boolean).join(' · ')}`}</small>
                                         </Tile>
                                     ))}
                                 {left > 0 && <Tile className="lib-stack empty cat-more" label="Deal more" onClick={() => deal(true)}><strong>Deal more</strong><small>{left.toLocaleString()} left</small></Tile>}
@@ -190,7 +199,7 @@ export function CatalogueZones({ onShelf, shelved, admin }: { onShelf: () => voi
 interface Standing {
     state: { running: boolean; stage?: string; book?: string; topic?: string; page?: number; pages?: number; pace?: number; left?: number; books?: number; read?: number; second?: number; waiting?: string; at?: number };
     nights: boolean; order: string[]; busy: boolean;
-    sources: { id: string; name: string; kind: string; online: boolean; books: number; looked: number; vectors: number; withText: number | null; recognised: number; recognisedPages: number; waiting: number | null; waitingPages: number; topics: { name: string; books: number; pages: number }[] }[];
+    sources: { id: string; name: string; kind: string; online: boolean; books: number; whole: number; looked: number; vectors: number; withText: number | null; recognised: number; recognisedPages: number; waiting: number | null; waitingPages: number; topics: { name: string; books: number; pages: number }[] }[];
 }
 function Bar({ label, done, of, unit = '' }: { label: string; done: number; of: number; unit?: string }) {
     return (
@@ -229,14 +238,14 @@ export function WorkshopSlip() {
                     <strong>{source.name}{!source.online && ' · drive away'}</strong>
                     <div className="cat-bars">
                         <Bar label="Details" done={source.books} of={source.books} />
-                        <Bar label="Looked inside" done={source.looked} of={source.books} />
-                        <Bar label="Meaning-vectors" done={source.vectors} of={source.books} />
+                        {source.kind !== 'video' && <Bar label="Looked inside" done={source.looked} of={source.books} />}
+                        <Bar label="Meaning-vectors" done={source.vectors} of={source.whole} />
                         {source.kind === 'folders' && <Bar label="Scans recognised" done={source.recognised} of={source.recognised + (source.waiting || 0)} />}
                     </div>
-                    <p className="hint">
+                    {source.kind !== 'video' && <p className="hint">
                         {(source.withText || 0).toLocaleString()} books came with text inside
                         {source.kind === 'folders' && `, ${source.recognised.toLocaleString()} were scans now recognised (${source.recognisedPages.toLocaleString()} pages), ${(source.waiting || 0).toLocaleString()} scans wait (${source.waitingPages.toLocaleString()} pages)`}.
-                    </p>
+                    </p>}
                 </div>
             ))}
             <div className="cat-stand">
@@ -270,7 +279,64 @@ export function WorkshopSlip() {
     );
 }
 
-const size = (bytes: number) => bytes > 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} KB`;
+// ---- The player ----
+// The door says how a video can be shown. One a browser plays as it is comes
+// straight from its file. Any other is prepared by the door while it plays and
+// arrives as a stream with no end in sight, so it has its own bar for moving about.
+interface Watch { how: 'direct' | 'repack' | 'convert'; duration: number; picture: string; sound: string; height: number; format: string; hls?: string }
+const clock = (seconds: number) => `${Math.floor(seconds / 3600)}:${String(Math.floor(seconds / 60) % 60).padStart(2, '0')}:${String(Math.floor(seconds) % 60).padStart(2, '0')}`;
+// What this browser can do, asked of the browser itself. Safari, and every
+// browser on an iPhone or iPad, plays HLS (a list of short pieces) and refuses
+// one long stream; the others are the other way round.
+const can = (type: string) => !!document.createElement('video').canPlayType(type);
+const applePad = () => /iPad|iPhone|iPod|Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1;
+function Player({ id, file }: { id: number; file: string }) {
+    const [plan, setPlan] = useState<Watch | null>(null);
+    const [src, setSrc] = useState('');
+    const [failed, setFailed] = useState('');
+    const [from, setFrom] = useState(0);       // where in the video the stream being shown starts
+    const [at, setAt] = useState(0);           // where the bar is
+    const [held, setHeld] = useState(false);
+    const [pieces, setPieces] = useState(() => can('application/vnd.apple.mpegurl'));
+    const noHevc = !can('video/mp4; codecs="hvc1.1.6.L120.90"');
+    useEffect(() => {
+        let live = true;
+        const ask = [pieces ? 'hls=1' : '', `t=${from}`, noHevc ? 'v=h264' : ''].filter(Boolean).join('&');
+        libraryCall(`/library/catalogue/watch/${id}?${ask}`).then((got: Watch) => {
+            if (!live) return;
+            setPlan(got);
+            setSrc(got.how === 'direct' ? file : got.hls ? `${libraryDoor()}${got.hls}` : `${libraryDoor()}/library/catalogue/stream/${id}?k=${cat.info?.key || ''}&${ask}`);
+        }).catch(error => { if (live) setFailed(String(error?.message || error)); });
+        return () => { live = false; };
+    }, [id, from, pieces]);
+    // A player app on the tablet or phone plays anything, straight from the file.
+    const outside = applePad() && <a className="button" href={`vlc-x-callback://x-callback-url/stream?url=${encodeURIComponent(file)}`}>Open in VLC</a>;
+    if (failed) return <div className="cat-player"><p className="hint">{failed}</p>{outside}</div>;
+    if (!plan || !src) return <p className="hint">Looking at the video…</p>;
+    const broke = () => {
+        // Pieces didn't play: try the one long stream before giving up.
+        if (plan.hls && pieces) { setSrc(''); setPieces(false); return; }
+        setFailed(`This browser could not play the video${outside ? '. Open it in VLC (a free player app), or save the file.' : '. Save the file and open it in a player.'}`);
+    };
+    if (plan.how === 'direct') return <div className="cat-player"><video src={src} controls autoPlay playsInline onError={broke} />{outside && <div className="row end">{outside}</div>}</div>;
+    const converted = plan.how === 'convert' || (plan.picture === 'hevc' && noHevc);
+    return (
+        <div className="cat-player">
+            <video key={src} src={src} controls autoPlay playsInline onTimeUpdate={e => { if (!held) setAt(from + e.currentTarget.currentTime); }} onError={broke} />
+            <div className="cat-seek">
+                <span>{clock(at)}</span>
+                <input type="range" min={0} max={Math.max(1, plan.duration)} step={1} value={Math.min(at, plan.duration)} aria-label="Move to another place in the video"
+                    onPointerDown={() => setHeld(true)} onChange={e => setAt(Number(e.target.value))}
+                    onPointerUp={e => { setHeld(false); setFrom(Number(e.currentTarget.value)); }} onKeyUp={e => setFrom(Number(e.currentTarget.value))} />
+                <span>{clock(plan.duration)}</span>
+            </div>
+            <p className="hint">{converted ? 'Being converted as it plays' : 'Being repacked as it plays'} ({plan.format}, {plan.picture}{plan.sound ? `, ${plan.sound}` : ''}). Use this bar to move about; the player's own bar only reaches what has arrived.</p>
+            {outside && <div className="row end">{outside}</div>}
+        </div>
+    );
+}
+
+const size = (bytes: number) => bytes > 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : bytes > 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} KB`;
 
 export function BookSlip({ id }: { id: number }) {
     const g = useGame();
@@ -278,8 +344,9 @@ export function BookSlip({ id }: { id: number }) {
     const [book, setBook] = useState<Detail | null>(null);
     const [failed, setFailed] = useState('');
     const [all, setAll] = useState(false);
+    const [watching, setWatching] = useState(false);
     useEffect(() => {
-        setBook(null); setFailed(''); setAll(false);
+        setBook(null); setFailed(''); setAll(false); setWatching(false);
         const words = cat.mode === 'inside' ? cat.q.trim() : '';
         libraryCall(`/library/catalogue/books/${id}${words ? `?q=${encodeURIComponent(words)}` : ''}`).then(setBook).catch(error => setFailed(String(error?.message || error)));
     }, [id]);
@@ -290,24 +357,26 @@ export function BookSlip({ id }: { id: number }) {
     const link = (format: string) => `${libraryDoor()}/library/catalogue/files/${book.id}/${format}?k=${c.info?.key || ''}`;
     const long = book.description.length > 420;
     const pdf = book.files.some(file => file.format === 'PDF');
+    const video = book.kind === 'video', by = (which: By) => named(which, book.kind).label.replace(/^By /, '');
     // What the catalogue knows of the words inside this book.
     const text = !book.looked ? '' : book.recognised ? 'A scan: its text was read by text recognition, so expect some misread words.' : !book.textPages ? (pdf ? 'A scan with no text inside yet: it waits for text recognition, so a search inside books can\'t find it.' : '')
         : pdf && book.pages && book.textPages < book.pages * 0.6 ? `Text on ${book.textPages.toLocaleString()} of ${book.pages.toLocaleString()} pages; the rest are scans waiting for text recognition.` : '';
     return (
         <div className="slip wide lib-slip cat-slip">
             <div className="cat-top">
-                <div className="cat-cover"><Cover book={book} /></div>
+                {!watching && <div className="cat-cover"><Cover book={book} /></div>}
                 <div className="cat-facts">
                     <h2>{book.title}</h2>
                     <p>
                         {book.authors.split(' & ').filter(Boolean).map((name, at) => <span key={name}>{at > 0 && ' & '}<button className="link" onClick={() => jump('author', name)}>{name}</button></span>)}
-                        {book.year ? ` · ${book.year}` : ''}
+                        {book.year ? ` · ${book.year}` : ''}{book.minutes ? ` · ${book.minutes} min` : ''}
                     </p>
                     {book.topic && <p><button className="link" onClick={() => jump('topic', book.topic)}>{book.topic}</button></p>}
-                    {book.series && <p><button className="link" onClick={() => jump('series', book.series)}>{book.series}</button>{book.seriesIndex != null ? `, no. ${book.seriesIndex}` : ''}</p>}
+                    {book.series && <p><button className="link" onClick={() => jump('series', book.series)}>{book.series}</button>{book.seriesIndex != null ? (book.part === 1 ? ` · ${episodeOf(book.seriesIndex)}` : video ? '' : `, no. ${book.seriesIndex}`) : ''}</p>}
                     <p className="hint">{book.sourceName}{book.pages && pdf ? ` · ${book.pages.toLocaleString()} pages` : ''}{book.files.length ? ` · ${book.files.map(file => `${file.format} ${size(file.bytes)}`).join(' · ')}` : ''}</p>
                 </div>
             </div>
+            {watching && <Player id={book.id} file={link(book.files[0].format)} />}
             {book.description && <p className="cat-about">{all || !long ? book.description : `${book.description.slice(0, 400)}… `}{long && !all && <button className="link" onClick={() => setAll(true)}>more</button>}</p>}
             {book.inside && (
                 <div className="cat-hits">
@@ -329,12 +398,13 @@ export function BookSlip({ id }: { id: number }) {
             <p className="hint">
                 {!book.online ? `${book.sourceName} is away: its drive is not connected, so the book can't be opened now.`
                     : book.shelved ? 'Shelved: this book has an Archon record.'
-                    : 'In the catalogue only: read from its drive, with no Archon record yet.'}
+                    : `In the catalogue only: ${video ? 'played' : 'read'} from its drive, with no Archon record yet.`}
             </p>
             <div className="row wrap end">
+                {video && book.online && book.files.length > 0 && !watching && <button className="gold" onClick={() => setWatching(true)}>Play</button>}
                 {book.online && book.files.map(file => file.format === 'PDF'
                     ? <a key={file.format} className="button" href={link(file.format)} target="_blank" rel="noreferrer">Open</a>
-                    : <a key={file.format} className="button" href={link(file.format)} download>Save the {file.format}</a>)}
+                    : <a key={file.format} className="button" href={link(file.format)} download>Save the {file.format}{video ? ` (${size(file.bytes)})` : ''}</a>)}
                 <button onClick={() => g.setLift(null)}>Put down</button>
             </div>
         </div>

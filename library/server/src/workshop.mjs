@@ -199,6 +199,134 @@ async function readFolders(source) {
     return finish(source, { books: found.length, added, changed, gone });
 }
 
+// ---- Stage 1: details from folders of video ----
+// The top folder is the section (Movies, TV shows…). Beside a video there is
+// often a description file (.nfo, as Kodi, Jellyfin and Emby write them) and
+// a poster; where there is none, the name of the file or folder has to do.
+// A show is one card with its episodes under it, even when its seasons sit in
+// several differently named folders.
+const VIDEO = /\.(mkv|mp4|m4v|avi|mov|wmv|mpg|mpeg|ts|webm)$/i;
+const ASIDE = /^(subs?|subtitles|extras?|samples?|featurettes|trailers?|behind the scenes)$/i;
+const EPISODE = /(?:^|[^a-z0-9])s(\d{1,2})[ ._-]?e(\d{1,3})(?![0-9])|(?:^|[^a-z0-9])(\d{1,2})x(\d{2,3})(?![0-9])/i;
+const RELEASE = /[ ([]*\b(?:s\d{1,2}(?:e\d{1,3})?|season[ .]?\d+|complete|\d{3,4}p|blu-?ray|b[rd]rip|web(?:-?dl|rip)?|hdtv|dvdrip|x26[45]|h\.?26[45]|xvid|divx|hevc|remastered|repack|extended|unrated|yify)\b.*$/i;
+const unxml = text => text.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;|&#39;/g, '\'').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+const tagOf = (xml, name) => { const found = new RegExp(`<${name}>([\\s\\S]*?)</${name}>`, 'i').exec(xml); return found ? found[1] : ''; };
+const tagsOf = (xml, name) => [...new Set([...xml.matchAll(new RegExp(`<${name}>([^<]*)</${name}>`, 'gi'))].map(found => unxml(found[1])).filter(Boolean))];
+// A title and a year out of a file or folder name: Alien.Covenant.2017.1080p.BluRay → Alien Covenant, 2017
+function tidy(name) {
+    let stem = name.replace(VIDEO, '');
+    if (!/ /.test(stem)) stem = stem.replace(/[._]+/g, ' ');
+    stem = stem.replace(/_/g, ' ').replace(RELEASE, '');
+    let year = null;
+    const dated = /^(.+?)[ ([]+((?:19|20)\d\d)\b[)\]]?(.*)$/.exec(stem);
+    if (dated) { year = Number(dated[2]); stem = dated[1]; }
+    return { title: stem.replace(/\s+/g, ' ').replace(/[ \-([]+$/, '').trim() || name, year };
+}
+const sortOf = title => title.toLowerCase().replace(/^(the|a|an) /, '');
+async function readVideo(source) {
+    if (!existsSync(source.root)) throw new Error(`nothing at ${source.root}. Is the drive connected?`);
+    // Every video under one entry of a section, with the names beside it.
+    async function gather(dir, rel, into) {
+        const entries = (await readdir(dir, { withFileTypes: true })).filter(entry => !entry.name.startsWith('.'));
+        const beside = new Map(entries.filter(entry => !entry.isDirectory()).map(entry => [entry.name.toLowerCase(), entry.name]));
+        const videos = entries.filter(entry => !entry.isDirectory() && VIDEO.test(entry.name) && !/^(sample|rarbg)\b|[ ._-]sample\.[a-z0-9]+$/i.test(entry.name));
+        for (const entry of videos) into.push({ folder: rel, name: entry.name, beside, alone: videos.length === 1 });
+        for (const entry of entries) if (entry.isDirectory() && !ASIDE.test(entry.name)) await gather(path.join(dir, entry.name), `${rel}/${entry.name}`, into);
+        return into;
+    }
+    const items = [];
+    for (const section of await readdir(source.root, { withFileTypes: true })) {
+        if (section.name.startsWith('.') || source.skip.includes(section.name)) continue;
+        if (!section.isDirectory()) { if (VIDEO.test(section.name)) items.push({ topic: source.name, name: section.name, videos: [{ folder: '', name: section.name, beside: new Map(), alone: false }] }); continue; }
+        for (const entry of await readdir(path.join(source.root, section.name), { withFileTypes: true })) {
+            if (entry.name.startsWith('.')) continue;
+            const topic = topicOf(section.name);
+            if (entry.isDirectory()) items.push({ topic, name: entry.name, folder: `${section.name}/${entry.name}`, videos: await gather(path.join(source.root, section.name, entry.name), `${section.name}/${entry.name}`, []) });
+            else if (VIDEO.test(entry.name)) items.push({ topic, name: entry.name, videos: [{ folder: section.name, name: entry.name, beside: new Map(), alone: false }] });
+        }
+    }
+    const read = async (folder, name) => name ? (await readFile(path.join(source.root, folder, name), 'utf8').catch(() => '')).slice(0, 200_000) : '';
+    const posterOf = (one, stem) => one.beside.get(`${stem.toLowerCase()}-poster.jpg`) || one.beside.get(`${stem.toLowerCase()}-thumb.jpg`) || (one.alone ? one.beside.get('poster.jpg') || one.beside.get('folder.jpg') || one.beside.get('cover.jpg') : null) || null;
+
+    const known = new Map(db.prepare('select key, id, changed from book where source = ?').all(source.id).map(row => [row.key, row]));
+    const run = Date.now(), RULE = 'v1';
+    const FIELDS = ['title', 'sort', 'authors', 'author_sort', 'series', 'series_index', 'year', 'tags', 'topic', 'description', 'folder', 'cover', 'part', 'art', 'minutes', 'changed', 'seen'];
+    const add = db.prepare(`insert into book (source, key, ${FIELDS.join(', ')}) values (?, ?, ${FIELDS.map(() => '?').join(', ')})`);
+    const change = db.prepare(`update book set ${FIELDS.map(name => `${name} = ?`).join(', ')}, vec = null where id = ?`);
+    const seen = db.prepare('update book set seen = ? where id = ?');
+    const put = { author: db.prepare('insert or ignore into author values (?, ?, ?)'), tag: db.prepare('insert or ignore into tag values (?, ?)'), file: db.prepare('insert or replace into file values (?, ?, ?, ?)') };
+    let added = 0, changed = 0;
+    const writes = [];
+    const keep = (key, mark, fields, people, kinds, file) => writes.push(() => {
+        const was = known.get(key);
+        if (was && was.changed === mark) { seen.run(run, was.id); return; }
+        const values = FIELDS.map(name => name === 'changed' ? mark : name === 'seen' ? run : name === 'series' && fields.series?.name ? fields.series.name : fields[name] ?? null);
+        let id = was?.id;
+        if (was) { change.run(...values, id); changed++; } else { id = Number(add.run(source.id, key, ...values).lastInsertRowid); added++; }
+        for (const table of Object.values(forget)) table.run(id);
+        people.forEach(name => put.author.run(id, name, name.toLowerCase()));
+        kinds.forEach(name => put.tag.run(id, name));
+        if (file) put.file.run(id, file.format, file.name, file.bytes);
+    });
+
+    // The drive is read first; the catalogue is written in one go afterwards.
+    const shows = new Map();
+    for (const item of items) {
+        // A show: it says so itself (tvshow.nfo), or its files are numbered like episodes.
+        const numbered = item.videos.filter(one => EPISODE.test(one.name)).length;
+        const showFile = item.folder && existsSync(path.join(source.root, item.folder, 'tvshow.nfo')) ? 'tvshow.nfo' : null;
+        const isShow = !!showFile || numbered >= 2;
+        let show = null;
+        if (isShow) {
+            const named = tidy(item.name), name = named.year ? `${named.title} (${named.year})` : named.title, norm = name.toLowerCase().replace(/[^a-z0-9]/g, '');
+            show = shows.get(norm) || shows.set(norm, { name, topic: item.topic, episodes: 0 }).get(norm);
+            if (showFile || !show.folder) {
+                const xml = await read(item.folder, showFile);
+                const art = ['poster.jpg', 'folder.jpg', 'cover.jpg'].find(name => existsSync(path.join(source.root, item.folder, name))) || null;
+                if (showFile || !show.art) Object.assign(show, { folder: item.folder, art: art || show.art, plot: unxml(tagOf(xml, 'plot')) || show.plot, genres: tagsOf(xml, 'genre'), year: Number(tagOf(xml, 'year')) || named.year || show.year });
+                if (showFile) show.name = show.named ? show.name : name, show.named = true;
+            }
+        }
+        let extra = 0;
+        for (const one of item.videos) {
+            const info = await stat(path.join(source.root, one.folder, one.name)).catch(() => null);
+            if (!info) continue;
+            const stem = one.name.replace(VIDEO, ''), key = one.folder ? `${one.folder}/${one.name}` : one.name;
+            const nfoName = one.beside.get(`${stem.toLowerCase()}.nfo`) || (one.alone ? one.beside.get('movie.nfo') || [...one.beside.values()].filter(name => /\.nfo$/i.test(name)).find((name, at, all) => all.length === 1) : null);
+            const mark = `${RULE}:${info.size}:${Math.round(info.mtimeMs)}:${nfoName ? 1 : 0}${show ? `:${show.name}` : ''}`;
+            const file = { format: one.name.split('.').pop().toUpperCase(), name: one.name, bytes: info.size };
+            if (known.get(key)?.changed === mark) { if (show) show.episodes++; keep(key, mark); continue; }
+            const xml = await read(one.folder, nfoName), art = posterOf(one, stem);
+            const directors = tagsOf(xml, 'director').slice(0, 3), minutes = Number(tagOf(xml, 'runtime')) || null, plot = unxml(tagOf(xml, 'plot') || tagOf(xml, 'outline'));
+            if (show) {
+                const numbers = EPISODE.exec(one.name);
+                const season = numbers ? Number(numbers[1] ?? numbers[3]) : Number(tagOf(xml, 'season')) || 0, episode = numbers ? Number(numbers[2] ?? numbers[4]) : Number(tagOf(xml, 'episode')) || ++extra;
+                show.episodes++;
+                keep(key, mark, { title: unxml(tagOf(xml, 'title')) || (numbers ? `Episode ${episode}` : tidy(one.name).title), series: show, series_index: season * 1000 + episode, year: Number(tagOf(xml, 'year')) || null,
+                    authors: directors.join(' & '), topic: item.topic, description: plot, folder: one.folder, cover: 1, part: 1, art, minutes }, directors, [], file);
+                continue;
+            }
+            // A film. Several in one folder (a box of films) are kept together as a set.
+            const named = tidy(one.alone && item.folder === one.folder && !xml ? item.name : one.name), title = unxml(tagOf(xml, 'title')) || named.title;
+            const boxed = tagOf(xml, 'set'), set = unxml(/<name>/i.test(boxed) ? tagOf(boxed, 'name') : boxed) || (item.videos.length > 1 ? tidy(item.name).title : null);
+            const year = Number(tagOf(xml, 'year')) || named.year, genres = tagsOf(xml, 'genre');
+            keep(key, mark, { title, sort: sortOf(title), author_sort: sortOf(title), series: set, series_index: set ? year : null, year, authors: directors.join(' & '), tags: genres.join(SEP), topic: item.topic,
+                description: plot, folder: one.folder, cover: 1, art, minutes }, directors, genres, file);
+        }
+    }
+    for (const show of shows.values()) {
+        if (!show.episodes) continue;
+        keep(`show:${show.name}`, `${RULE}:${show.episodes}:${show.folder}:${show.art}:${(show.plot || '').length}`, { title: show.name, sort: sortOf(show.name), author_sort: sortOf(show.name), year: show.year || null, tags: (show.genres || []).join(SEP), topic: show.topic,
+            description: show.plot || '', folder: show.folder || '', cover: show.art ? 1 : 0, part: 2, art: show.art || null }, [], show.genres || []);
+    }
+    db.exec('begin');
+    // An episode's series is its show's final name, known only once every folder was read.
+    for (const write of writes) write();
+    const gone = sweep(source, run);
+    db.exec('commit');
+    return finish(source, { books: writes.length, added, changed, gone });
+}
+
 // ---- Stage 2: the words inside ----
 // A book's pages are kept next to each other in the text index, numbered on
 // from the last page there. The number is read inside the write itself, so
@@ -315,7 +443,8 @@ const opening = id => {
 };
 const about = b => `search_document: ${b.title}${b.authors ? ` by ${b.authors}` : ''}${b.year ? ` (${b.year})` : ''}. ${b.series ? `Series: ${b.series}. ` : ''}${b.topic ? `Topic: ${b.topic}. ` : ''}${(b.tags || '').split(SEP).filter(Boolean).join(', ')} ${(b.description || opening(b.id)).slice(0, 1400)}`;
 async function writeVectors(source) {
-    const next = db.prepare('select id, title, authors, series, tags, topic, year, description from book where source = ? and vec is null limit 32');
+    // Episodes are found through their show, and get no vector of their own.
+    const next = db.prepare('select id, title, authors, series, tags, topic, year, description from book where source = ? and vec is null and coalesce(part, 0) <> 1 limit 32');
     const keep = db.prepare('update book set vec = ? where id = ?');
     let done = 0;
     for (let batch = next.all(source.id); batch.length && !stopping; batch = next.all(source.id)) {
@@ -448,10 +577,10 @@ if (import.meta.url === `file://${process.argv[1]}`) {
         if (stopping) break;
         try {
             if (stage('details')) {
-                const at = Date.now(), read = await (source.kind === 'calibre' ? readCalibre(source) : readFolders(source));
-                console.log(`${source.name}: ${read.books} books read (${read.added} new, ${read.changed} changed, ${read.gone} gone) in ${seconds(at)} s`);
+                const at = Date.now(), read = await (source.kind === 'calibre' ? readCalibre(source) : source.kind === 'video' ? readVideo(source) : readFolders(source));
+                console.log(`${source.name}: ${read.books} ${source.kind === 'video' ? 'videos and shows' : 'books'} read (${read.added} new, ${read.changed} changed, ${read.gone} gone) in ${seconds(at)} s`);
             }
-            if (stage('text') && !stopping) {
+            if (stage('text') && source.kind !== 'video' && !stopping) {
                 const at = Date.now(), read = await readText(source);
                 if (read.books) console.log(`${source.name}: ${read.books} books looked into in ${seconds(at)} s: ${read.withText} have text (${read.pages.toLocaleString()} pages)${read.failed ? `, ${read.failed} could not be read` : ''}`);
             }

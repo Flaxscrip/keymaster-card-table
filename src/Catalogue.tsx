@@ -2,23 +2,27 @@
 // searching or by walking the shelves. A source is a folder on a drive that
 // the door reads in place; nothing here has an Archon record until a member
 // shelves it. See library/server/src/catalogue.mjs.
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useGame } from './game';
 import { Tile } from './CardRoom';
 import { libraryCall, libraryDoor } from './Library';
 
-interface Source { id: string; name: string; kind: string; episodes: number | null; books: number; authors: number; series: number; tags: number; topics: number; vectors: number; looked: number; withText: number | null; textPages: number | null; online: boolean; publish: boolean; read: string | null }
-interface Book { id: number; source: string; title: string; authors: string; series: string; seriesIndex: number | null; year: number | null; topic: string; cover: boolean; shelved: boolean; part?: number; episodes?: number; pages?: number; first?: number }
+interface Source { id: string; name: string; kind: string; episodes: number | null; years: number; books: number; authors: number; series: number; tags: number; topics: number; vectors: number; looked: number; withText: number | null; textPages: number | null; online: boolean; publish: boolean; read: string | null }
+interface Book { id: number; source: string; title: string; authors: string; series: string; seriesIndex: number | null; year: number | null; topic: string; cover: boolean; shelved: boolean; part?: number; episodes?: number; seconds?: number | null; pages?: number; first?: number }
 interface Detail extends Omit<Book, 'pages'> {
     description: string; tags: string[]; sourceName: string; kind: string; publish: boolean; online: boolean; files: { format: string; bytes: number }[];
     minutes: number | null; pages: number | null; textPages: number | null; looked: boolean; recognised: boolean; inside: { pages: number; hits: { n: number; text: string }[] } | null;
 }
-type By = 'topic' | 'author' | 'series' | 'tag';
-type Many = 'topics' | 'authors' | 'series' | 'tags';
-const BY: { by: By; label: string; many: Many }[] = [{ by: 'topic', label: 'By topic', many: 'topics' }, { by: 'author', label: 'By author', many: 'authors' }, { by: 'series', label: 'By series', many: 'series' }, { by: 'tag', label: 'By tag', many: 'tags' }];
+type By = 'topic' | 'author' | 'series' | 'tag' | 'year';
+type Many = 'topics' | 'authors' | 'series' | 'tags' | 'years';
+const BY: { by: By; label: string; many: Many }[] = [{ by: 'topic', label: 'By topic', many: 'topics' }, { by: 'author', label: 'By author', many: 'authors' }, { by: 'series', label: 'By series', many: 'series' }, { by: 'tag', label: 'By tag', many: 'tags' }, { by: 'year', label: 'By year', many: 'years' }];
 // A video source has the same shelves under other names.
-const VIDEO_BY: Record<By, { label: string; many: string }> = { topic: { label: 'By section', many: 'sections' }, author: { label: 'By director', many: 'directors' }, series: { label: 'By show or set', many: 'shows and sets' }, tag: { label: 'By genre', many: 'genres' } };
-const named = (by: By, kind?: string) => kind === 'video' ? VIDEO_BY[by] : { label: BY.find(entry => entry.by === by)!.label, many: BY.find(entry => entry.by === by)!.many as string };
+const KIND_BY: Record<string, Partial<Record<By, { label: string; many: string }>>> = {
+    video: { topic: { label: 'By section', many: 'sections' }, author: { label: 'By director', many: 'directors' }, series: { label: 'By show or set', many: 'shows and sets' }, tag: { label: 'By genre', many: 'genres' } },
+    music: { author: { label: 'By artist', many: 'artists' }, series: { label: 'By album', many: 'albums' }, tag: { label: 'By genre', many: 'genres' } },
+};
+const length = (seconds?: number | null) => seconds ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}` : '';
+const named = (by: By, kind?: string) => KIND_BY[kind || '']?.[by] || { label: BY.find(entry => entry.by === by)!.label, many: BY.find(entry => entry.by === by)!.many as string };
 const episodeOf = (index: number | null) => index == null ? '' : index >= 1000 ? `S${Math.floor(index / 1000)} E${index % 1000}` : `Extra ${index}`;
 type Mode = 'words' | 'inside' | 'meaning';
 const PAGE = 48;
@@ -31,10 +35,11 @@ interface Cat {
     q: string;
     mode: Mode;
     deep: boolean;                        // an inside search that stopped at the best pages
+    queue: Book[]; playAt: number;        // the tracks lined up in Now playing, and which one is on
     books: Book[]; shelves: { name: string; books: number }[]; total: number; closest: boolean;
     loading: boolean; error: string;
 }
-let cat: Cat = { info: null, source: '', walk: null, pick: null, q: '', mode: 'words', deep: false, books: [], shelves: [], total: 0, closest: false, loading: false, error: '' };
+let cat: Cat = { info: null, source: '', walk: null, pick: null, q: '', mode: 'words', deep: false, queue: [], playAt: 0, books: [], shelves: [], total: 0, closest: false, loading: false, error: '' };
 const watchers = new Set<() => void>();
 const put = (change: Partial<Cat>) => { cat = { ...cat, ...change }; watchers.forEach(watch => watch()); };
 const useCat = () => useSyncExternalStore(watch => { watchers.add(watch); return () => { watchers.delete(watch); }; }, () => cat);
@@ -45,7 +50,7 @@ export async function readCatalogue() {
     put({ info: seen.sources?.length ? { key: seen.key, at: Date.now(), meaning: !!seen.meaning, sources: seen.sources } : null });
     return cat.info;
 }
-export const forgetCatalogue = () => put({ info: null, books: [], shelves: [], total: 0 });
+export const forgetCatalogue = () => put({ info: null, books: [], shelves: [], total: 0, queue: [], playAt: 0 });
 export const useCatalogueSources = () => useCat().info?.sources || [];
 
 const query = (extra: Record<string, string | number>) => {
@@ -109,7 +114,11 @@ export function CatalogueZones({ onShelf, shelved, admin }: { onShelf: () => voi
     const here = sources.find(source => source.id === c.source), sourceName = here?.name;
     const kindOf = (id: string) => sources.find(source => source.id === id)?.kind;
     const many = c.walk ? named(c.walk, here?.kind).many : '';
-    const things = here?.kind === 'video' ? (c.pick?.by === 'series' && c.books.some(book => book.part === 1) ? ['episode', 'episodes'] : ['title', 'titles']) : ['book', 'books'];
+    const parts = c.pick?.by === 'series' && c.books.some(book => book.part === 1);
+    const things = here?.kind === 'video' ? (parts ? ['episode', 'episodes'] : ['title', 'titles']) : here?.kind === 'music' ? (parts ? ['track', 'tracks'] : ['album', 'albums']) : ['book', 'books'];
+    // Tracks are played, not lifted: the ones dealt here line up in Now playing from the one picked.
+    const tracks = c.books.filter(book => book.part === 1 && kindOf(book.source) === 'music');
+    const play = (book: Book) => put({ queue: tracks, playAt: Math.max(0, tracks.findIndex(track => track.id === book.id)) });
     const left = c.walk ? c.total - c.shelves.length : c.total - c.books.length;
     const count = c.loading && !c.books.length && !c.shelves.length ? 'Looking…'
         : c.walk ? `${c.total.toLocaleString()} ${many}`
@@ -152,7 +161,7 @@ export function CatalogueZones({ onShelf, shelved, admin }: { onShelf: () => voi
                 <div className="zone-body">
                     <form className="lib-form cat-search" role="search" onSubmit={e => { e.preventDefault(); put({ q: typed }); deal(); }}>
                         <input type="search" value={typed} onChange={e => setTyped(e.target.value)} maxLength={300} aria-label={c.walk ? `Find among the ${many}` : 'Search the catalogue'}
-                            placeholder={c.walk ? `Find among the ${many}` : c.mode === 'meaning' ? 'Describe the book: a lonely robot learning to be human' : c.mode === 'inside' ? 'Words from inside the books: marbled paper edges' : here?.kind === 'video' ? 'Title, director, show, genre or a word from the plot' : 'Title, author, series, topic, tag or a word from the description'} />
+                            placeholder={c.walk ? `Find among the ${many}` : c.mode === 'meaning' ? 'Describe the book: a lonely robot learning to be human' : c.mode === 'inside' ? 'Words from inside the books: marbled paper edges' : here?.kind === 'video' ? 'Title, director, show, genre or a word from the plot' : here?.kind === 'music' ? 'Track, album, artist or genre' : 'Title, author, series, topic, tag or a word from the description'} />
                         {!c.walk && modes.length > 1 && (
                             <div className="cat-modes" role="group" aria-label="Where to search">
                                 {modes.map(one => <button key={one.mode} type="button" className={`pill ${c.mode === one.mode ? 'on' : ''}`} aria-pressed={c.mode === one.mode} onClick={() => { put({ mode: one.mode }); if (cat.q.trim()) deal(); }}>{one.label}</button>)}
@@ -163,6 +172,7 @@ export function CatalogueZones({ onShelf, shelved, admin }: { onShelf: () => voi
                         <button className={!c.walk && !c.pick ? 'on' : ''} onClick={() => go({ source: c.source })}>{sourceName || 'Everything'}</button>
                         {(c.walk || c.pick) && <>▸<button className={c.walk ? 'on' : ''} onClick={() => go({ source: c.source, walk: (c.walk || c.pick!.by) })}>{named(c.walk || c.pick!.by, here?.kind).label}</button></>}
                         {c.pick && <>▸<button className="on" onClick={() => go({ source: c.source, pick: c.pick })}>{c.pick.name}</button></>}
+                        {parts && tracks.length > 0 && <button className="pill on" onClick={() => play(tracks[0])}>▶ Play all</button>}
                     </div>
                     {c.error ? <p className="felt-note">{c.error} <button className="felt-link" onClick={() => deal()}>Try again</button></p>
                         : !c.loading && !c.total ? <p className="felt-note">{c.q.trim() ? `Nothing found for "${c.q.trim()}"${c.walk ? '.' : c.mode === 'words' && anyText ? '. Try Inside books.' : c.mode !== 'meaning' && c.info?.meaning ? '. Try By meaning.' : '.'}` : 'Nothing here yet. The workshop fills the catalogue.'}</p>
@@ -177,11 +187,12 @@ export function CatalogueZones({ onShelf, shelved, admin }: { onShelf: () => voi
                                     ))
                                     : c.books.map(book => (
                                         // A show is a stack: picking it up deals its episodes.
-                                        <Tile key={book.id} className={`lib-card cat-book ${book.shelved ? 'shelved' : ''} ${book.part === 2 ? 'cat-show' : ''} ${book.part === 1 ? 'cat-episode' : ''}`} label={`${book.title}, ${book.part === 2 ? `${book.episodes} episodes` : book.authors}`}
-                                            onClick={() => book.part === 2 ? go({ source: book.source, pick: { by: 'series', name: book.title } }) : g.setLift({ kind: 'book', id: book.id })}>
+                                        <Tile key={book.id} className={`lib-card cat-book ${book.shelved ? 'shelved' : ''} ${book.part === 2 ? 'cat-show' : ''} ${book.part === 1 ? 'cat-episode' : ''}`} label={`${book.title}, ${book.authors}`}
+                                            onClick={() => book.part === 2 ? go({ source: book.source, pick: { by: 'series', name: book.series || book.title } }) : book.part === 1 && kindOf(book.source) === 'music' ? play(book) : g.setLift({ kind: 'book', id: book.id })}>
                                             <div className="lib-art"><Cover book={book} /></div>
                                             <strong>{book.title}</strong>
-                                            <small>{book.part === 2 ? `${book.episodes} episodes` : book.part === 1 ? `${c.pick?.by === 'series' ? '' : `${book.series} · `}${episodeOf(book.seriesIndex)}`
+                                            <small>{kindOf(book.source) === 'music' ? (book.part === 2 ? `${book.authors} · ${book.episodes} ${book.episodes === 1 ? 'track' : 'tracks'}` : `${parts ? `${(book.seriesIndex || 0) % 1000}. ` : ''}${book.authors}${book.seconds ? ` · ${length(book.seconds)}` : ''}`)
+                                                : book.part === 2 ? `${book.episodes} episodes` : book.part === 1 ? `${c.pick?.by === 'series' ? '' : `${book.series} · `}${episodeOf(book.seriesIndex)}`
                                                 : kindOf(book.source) === 'video' ? [book.year, book.authors].filter(Boolean).join(' · ') : book.pages ? `${book.pages}${c.deep && book.pages > 20 ? '+' : ''} ${book.pages === 1 ? 'page' : 'pages'}` : `${c.pick?.by === 'series' && book.seriesIndex != null ? `No. ${book.seriesIndex} · ` : ''}${book.authors || [book.year, c.pick?.by === 'topic' ? '' : book.topic].filter(Boolean).join(' · ')}`}</small>
                                         </Tile>
                                     ))}
@@ -191,6 +202,47 @@ export function CatalogueZones({ onShelf, shelved, admin }: { onShelf: () => voi
                 </div>
             </section>
         </>
+    );
+}
+
+// ---- Now playing: music from the catalogue ----
+// One track after another, in the strip at the foot of the Library. It keeps
+// playing while the shelves are walked. One audio element is kept for the
+// whole queue: a phone or tablet lets it carry on to the next track by itself
+// only if it is the element the listener started.
+export const useQueue = () => useCat().queue;
+export function NowPlaying() {
+    const c = useCat();
+    const audio = useRef<HTMLAudioElement>(null);
+    const track = c.queue[c.playAt];
+    const move = (by: number) => { const to = cat.playAt + by; if (to >= 0 && to < cat.queue.length) put({ playAt: to }); };
+    useEffect(() => {
+        const player = audio.current;
+        if (!player || !track) return;
+        player.src = `${libraryDoor()}/library/catalogue/files/${track.id}/any?k=${cat.info?.key || ''}`;
+        player.play().catch(() => { /* the browser wants a tap first: the controls are there */ });
+        // The lock screen and headset buttons.
+        if ('mediaSession' in navigator) {
+            navigator.mediaSession.metadata = new MediaMetadata({ title: track.title, artist: track.authors, album: track.series.split(' · ').slice(1).join(' · '), artwork: coverLink(track) ? [{ src: coverLink(track) }] : [] });
+            navigator.mediaSession.setActionHandler('nexttrack', () => move(1));
+            navigator.mediaSession.setActionHandler('previoustrack', () => move(-1));
+        }
+    }, [track?.id]);
+    if (!track) return null;
+    return (
+        <div className="cat-playing">
+            <div className="cat-playing-art"><Cover book={track} /></div>
+            <div className="cat-playing-what">
+                <strong>{track.title}</strong>
+                <small>{track.authors} · {c.playAt + 1} of {c.queue.length}</small>
+                <div className="row">
+                    <button disabled={c.playAt === 0} aria-label="Previous track" onClick={() => move(-1)}>⏮</button>
+                    <button disabled={c.playAt >= c.queue.length - 1} aria-label="Next track" onClick={() => move(1)}>⏭</button>
+                    <button aria-label="Stop and clear" onClick={() => put({ queue: [], playAt: 0 })}>✕</button>
+                </div>
+            </div>
+            <audio ref={audio} controls onEnded={() => move(1)} />
+        </div>
     );
 }
 
@@ -238,11 +290,11 @@ export function WorkshopSlip() {
                     <strong>{source.name}{!source.online && ' · drive away'}</strong>
                     <div className="cat-bars">
                         <Bar label="Details" done={source.books} of={source.books} />
-                        {source.kind !== 'video' && <Bar label="Looked inside" done={source.looked} of={source.books} />}
-                        <Bar label="Meaning-vectors" done={source.vectors} of={source.whole} />
+                        {!['video', 'music'].includes(source.kind) && <Bar label="Looked inside" done={source.looked} of={source.books} />}
+                        {source.kind !== 'music' && <Bar label="Meaning-vectors" done={source.vectors} of={source.whole} />}
                         {source.kind === 'folders' && <Bar label="Scans recognised" done={source.recognised} of={source.recognised + (source.waiting || 0)} />}
                     </div>
-                    {source.kind !== 'video' && <p className="hint">
+                    {!['video', 'music'].includes(source.kind) && <p className="hint">
                         {(source.withText || 0).toLocaleString()} books came with text inside
                         {source.kind === 'folders' && `, ${source.recognised.toLocaleString()} were scans now recognised (${source.recognisedPages.toLocaleString()} pages), ${(source.waiting || 0).toLocaleString()} scans wait (${source.waitingPages.toLocaleString()} pages)`}.
                     </p>}

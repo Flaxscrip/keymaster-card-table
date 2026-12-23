@@ -37,4 +37,12 @@ for (const [label, sql] of [['mp4', `select b.id, b.title from book b join file 
     else for (const t of [0, Math.round(w.b.duration / 2)]) { const st = await head(`/stream/${v.id}?k=${k}&t=${t}`); console.log(`   stream from ${t}s`, st.s, st.ms, 'ms to first 200 KB', st.type, st.kind, 'fragments', st.moof, st.text); }
 }
 const sh = await pick(`select id from book where source = 'video' and part = 2 limit 1`); console.log('show: watch', (await get(`/watch/${sh.id}`)).s, '| stream no key', (await head(`/stream/${sh.id}`)).s, '| watch a book', (await get(`/watch/${id}`)).s);
+// Music: albums as one card with tracks under them, a shelf by year, and a track's file by "any".
+console.log('sources', top.b.sources.map(x => `${x.id}: ${x.books} cards, ${x.episodes || 0} under them, ${x.years} years`).join(' | '));
+for (const by of ['author', 'series', 'tag', 'year']) { const r = await get(`/shelves?by=${by}&source=music&limit=3`); console.log('music by', by, r.b.total, r.b.shelves.map(x => `${x.name}(${x.books})`).join(', ')); }
+const mb = await get('/books?source=music&author=ABBA'); console.log('ABBA albums', mb.b.total, mb.b.books.map(b => `${b.title} [${b.series}] ${b.episodes} tracks, part ${b.part}`).join(' | '));
+const al = mb.b.books[0], tr = await get(`/books?source=music&series=${encodeURIComponent(al.series)}&limit=120`); console.log('its tracks', tr.b.total, tr.b.books.slice(0, 3).map(b => `${b.seriesIndex}. ${b.title} ${b.seconds}s part ${b.part}`).join(' | '), '| album card among them:', tr.b.books.some(b => b.part === 2));
+for (const p of ['/books?source=music&q=dancing+queen', '/books?source=music&year=1984&limit=3', '/books?source=video&year=1984&limit=3', '/books?source=video&series=Babylon-5&limit=2']) { const r = await get(p); console.log(p.slice(0, 50), '→', r.b.total, r.b.books.slice(0, 3).map(b => `${b.title} (${b.authors || b.year})`).join(' | ')); }
+const sng = tr.b.books[0], au = await fetch(`${base}/files/${sng.id}/any?k=${k}`, { headers: { range: 'bytes=0-2' } }); console.log('track file', au.status, au.headers.get('content-type'), au.headers.get('content-range'), JSON.stringify(Buffer.from(await au.arrayBuffer()).toString('latin1')));
+const ac = await get(`/covers/${al.id}?k=${k}`), tc = await get(`/covers/${sng.id}?k=${k}`); console.log('album cover', ac.s, ac.b.byteLength, '| track cover', tc.s, '| watch a track', (await get(`/watch/${sng.id}`)).s);
 server.close();

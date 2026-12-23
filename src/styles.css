@@ -1165,3 +1165,12 @@ body[data-held='item'] [data-accepts~='item'] { outline: 3px solid #f6dc8f; outl
 .cat-player video { display: block; width: 100%; max-height: 62vh; background: #000; border-radius: 5px; }
 .cat-seek { display: flex; align-items: center; gap: 10px; margin-top: 6px; font-variant-numeric: tabular-nums; font-size: 0.85rem; }
 .cat-seek input { flex: 1; accent-color: var(--gold-dark, #b8923a); }
+
+/* Music from the catalogue in the Now playing strip. */
+.cat-playing { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.cat-playing-art { flex: none; width: 56px; height: 56px; border-radius: 4px; overflow: hidden; background: #efe6c8; }
+.cat-playing-art img, .cat-playing-art .cat-blank { width: 100%; height: 100%; object-fit: cover; display: flex; align-items: center; justify-content: center; }
+.cat-playing-what { flex: 1 1 160px; min-width: 0; display: flex; flex-direction: column; gap: 2px; color: var(--felt-text); }
+.cat-playing-what strong, .cat-playing-what small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cat-playing-what small { color: var(--felt-hint); }
+.cat-playing audio { flex: 2 1 240px; min-width: 0; height: 40px; }

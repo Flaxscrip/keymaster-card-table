@@ -14,7 +14,7 @@ import { hold, touch } from './hold';
 import { doorKeymaster } from './wallet';
 import { sleeveFiles } from './Album';
 import type { Keymaster } from './wallet';
-import { CatalogueZones, forgetCatalogue, readCatalogue, useCatalogueSources } from './Catalogue';
+import { CatalogueZones, forgetCatalogue, NowPlaying, readCatalogue, useCatalogueSources, useQueue } from './Catalogue';
 
 type Kind = 'photo' | 'film' | 'track' | 'file';
 const SHELVES: { kind: Kind; name: string; one: string; mark: string }[] = [
@@ -348,6 +348,7 @@ export default function LibraryTable() {
         setFolderName('');
     }
     const playing = lib.items.find(item => item.did === lib.playing);
+    const queue = useQueue();
     // The owner's other rooms: cards that can be put on Access to move the library there.
     const isOwner = level === 'owner';
     const spare = isOwner ? g.data.rooms.filter(room => room.mine && room.did !== lib.info?.room) : [];
@@ -546,9 +547,10 @@ export default function LibraryTable() {
             </section>
 
             <section className="zone" style={{ gridArea: 'player' }} aria-label="Now playing">
-                <header><h2>Now playing</h2>{playing && <span>{playing.title}</span>}</header>
+                <header><h2>Now playing</h2>{!queue.length && playing && <span>{playing.title}</span>}</header>
                 <div className="zone-body lib-player">
-                    {!playing ? <p className="felt-note small">Lift a film or a track and play it here.</p>
+                    {queue.length ? <NowPlaying />
+                        : !playing ? <p className="felt-note small">{catalogue ? 'Pick a track on the Music shelves and it plays here, while you go on browsing. Films play on their own card.' : 'Lift a film or a track and play it here.'}</p>
                         : playing.kind === 'film' ? <video key={playing.did} src={linkOf(playing)} controls autoPlay playsInline />
                         : <audio key={playing.did} src={linkOf(playing)} controls autoPlay />}
                 </div>

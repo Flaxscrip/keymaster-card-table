@@ -197,6 +197,13 @@ giving each one an Archon record. Design and measurements:
   temporary folder), because they refuse one long stream; the player asks
   the browser which it can play. Subtitles are not read
   yet.
+- A **music** source (`"kind": "music"`) is artist folders of albums. A
+  folder with tracks in it is an album: one card, with its tracks under it.
+  Titles, artists and track numbers come from the tags inside the tracks
+  (read by `ffprobe`), covers from `folder.jpg`. A track picked on the table
+  plays in the Now playing strip, with the rest of its album after it, and
+  goes on playing while the shelves are walked. Tracks get no
+  meaning-vectors: there is nothing written about them to compare.
 - On the table, a library with sources opens on the catalogue; "Shelved"
   goes to the items filed the usual way.
 

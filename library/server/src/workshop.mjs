@@ -199,6 +199,41 @@ async function readFolders(source) {
     return finish(source, { books: found.length, added, changed, gone });
 }
 
+// What the video and music readers share: the drive is read first, and what
+// was found is written to the catalogue in one go afterwards. A row whose mark
+// is unchanged is only noted as seen.
+function writer(source) {
+    const known = new Map(db.prepare('select key, id, changed from book where source = ?').all(source.id).map(row => [row.key, row]));
+    const run = Date.now();
+    const FIELDS = ['title', 'sort', 'authors', 'author_sort', 'series', 'series_index', 'year', 'tags', 'topic', 'description', 'folder', 'cover', 'part', 'art', 'minutes', 'seconds', 'changed', 'seen'];
+    const add = db.prepare(`insert into book (source, key, ${FIELDS.join(', ')}) values (?, ?, ${FIELDS.map(() => '?').join(', ')})`);
+    const change = db.prepare(`update book set ${FIELDS.map(name => `${name} = ?`).join(', ')}, vec = null where id = ?`);
+    const seen = db.prepare('update book set seen = ? where id = ?');
+    const put = { author: db.prepare('insert or ignore into author values (?, ?, ?)'), tag: db.prepare('insert or ignore into tag values (?, ?)'), file: db.prepare('insert or replace into file values (?, ?, ?, ?)') };
+    let added = 0, changed = 0;
+    const writes = [];
+    const keep = (key, mark, fields, people = [], kinds = [], file) => writes.push(() => {
+        const was = known.get(key);
+        if (was && was.changed === mark) { seen.run(run, was.id); return; }
+        // A series given as an object is named late: a show's name is settled only once every folder was read.
+        const values = FIELDS.map(name => name === 'changed' ? mark : name === 'seen' ? run : name === 'series' && fields.series?.name ? fields.series.name : fields[name] ?? null);
+        let id = was?.id;
+        if (was) { change.run(...values, id); changed++; } else { id = Number(add.run(source.id, key, ...values).lastInsertRowid); added++; }
+        for (const table of Object.values(forget)) table.run(id);
+        people.forEach(name => put.author.run(id, name, name.toLowerCase()));
+        kinds.forEach(name => put.tag.run(id, name));
+        if (file) put.file.run(id, file.format, file.name, file.bytes);
+    });
+    const commit = () => {
+        db.exec('begin');
+        for (const write of writes) write();
+        const gone = sweep(source, run);
+        db.exec('commit');
+        return finish(source, { books: writes.length, added, changed, gone });
+    };
+    return { known, keep, commit };
+}
+
 // ---- Stage 1: details from folders of video ----
 // The top folder is the section (Movies, TV shows…). Beside a video there is
 // often a description file (.nfo, as Kodi, Jellyfin and Emby write them) and
@@ -248,26 +283,8 @@ async function readVideo(source) {
     const read = async (folder, name) => name ? (await readFile(path.join(source.root, folder, name), 'utf8').catch(() => '')).slice(0, 200_000) : '';
     const posterOf = (one, stem) => one.beside.get(`${stem.toLowerCase()}-poster.jpg`) || one.beside.get(`${stem.toLowerCase()}-thumb.jpg`) || (one.alone ? one.beside.get('poster.jpg') || one.beside.get('folder.jpg') || one.beside.get('cover.jpg') : null) || null;
 
-    const known = new Map(db.prepare('select key, id, changed from book where source = ?').all(source.id).map(row => [row.key, row]));
-    const run = Date.now(), RULE = 'v1';
-    const FIELDS = ['title', 'sort', 'authors', 'author_sort', 'series', 'series_index', 'year', 'tags', 'topic', 'description', 'folder', 'cover', 'part', 'art', 'minutes', 'changed', 'seen'];
-    const add = db.prepare(`insert into book (source, key, ${FIELDS.join(', ')}) values (?, ?, ${FIELDS.map(() => '?').join(', ')})`);
-    const change = db.prepare(`update book set ${FIELDS.map(name => `${name} = ?`).join(', ')}, vec = null where id = ?`);
-    const seen = db.prepare('update book set seen = ? where id = ?');
-    const put = { author: db.prepare('insert or ignore into author values (?, ?, ?)'), tag: db.prepare('insert or ignore into tag values (?, ?)'), file: db.prepare('insert or replace into file values (?, ?, ?, ?)') };
-    let added = 0, changed = 0;
-    const writes = [];
-    const keep = (key, mark, fields, people, kinds, file) => writes.push(() => {
-        const was = known.get(key);
-        if (was && was.changed === mark) { seen.run(run, was.id); return; }
-        const values = FIELDS.map(name => name === 'changed' ? mark : name === 'seen' ? run : name === 'series' && fields.series?.name ? fields.series.name : fields[name] ?? null);
-        let id = was?.id;
-        if (was) { change.run(...values, id); changed++; } else { id = Number(add.run(source.id, key, ...values).lastInsertRowid); added++; }
-        for (const table of Object.values(forget)) table.run(id);
-        people.forEach(name => put.author.run(id, name, name.toLowerCase()));
-        kinds.forEach(name => put.tag.run(id, name));
-        if (file) put.file.run(id, file.format, file.name, file.bytes);
-    });
+    const RULE = 'v2';
+    const { known, keep, commit } = writer(source);
 
     // The drive is read first; the catalogue is written in one go afterwards.
     const shows = new Map();
@@ -316,15 +333,77 @@ async function readVideo(source) {
     }
     for (const show of shows.values()) {
         if (!show.episodes) continue;
-        keep(`show:${show.name}`, `${RULE}:${show.episodes}:${show.folder}:${show.art}:${(show.plot || '').length}`, { title: show.name, sort: sortOf(show.name), author_sort: sortOf(show.name), year: show.year || null, tags: (show.genres || []).join(SEP), topic: show.topic,
+        keep(`show:${show.name}`, `${RULE}:${show.episodes}:${show.folder}:${show.art}:${(show.plot || '').length}`, { title: show.name, sort: sortOf(show.name), author_sort: sortOf(show.name), series: show.name, year: show.year || null, tags: (show.genres || []).join(SEP), topic: show.topic,
             description: show.plot || '', folder: show.folder || '', cover: show.art ? 1 : 0, part: 2, art: show.art || null }, [], show.genres || []);
     }
-    db.exec('begin');
-    // An episode's series is its show's final name, known only once every folder was read.
-    for (const write of writes) write();
-    const gone = sweep(source, run);
-    db.exec('commit');
-    return finish(source, { books: writes.length, added, changed, gone });
+    return commit();
+}
+
+// ---- Stage 1: details from folders of music ----
+// The top folder is the artist and a folder with tracks in it is an album,
+// which becomes one card with its tracks under it. What a track is called
+// comes from the tags inside it (read by ffprobe), then from its file name.
+// Tracks lying loose in an artist's folder are kept together as one stack.
+const AUDIO = /\.(mp3|flac|m4a|ogg|oga|opus|wav|aac|wma)$/i;
+const most = values => { const count = new Map(); for (const value of values.filter(Boolean)) count.set(value, (count.get(value) || 0) + 1); return [...count].sort((a, b) => b[1] - a[1])[0]?.[0] || null; };
+async function readMusic(source) {
+    if (!existsSync(source.root)) throw new Error(`nothing at ${source.root}. Is the drive connected?`);
+    const albums = [];
+    async function walk(dir, rel) {
+        const entries = (await readdir(dir, { withFileTypes: true })).filter(entry => !entry.name.startsWith('.'));
+        const tracks = entries.filter(entry => !entry.isDirectory() && AUDIO.test(entry.name)).map(entry => entry.name).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+        if (tracks.length) albums.push({ folder: rel, tracks, beside: new Map(entries.filter(entry => !entry.isDirectory()).map(entry => [entry.name.toLowerCase(), entry.name])) });
+        for (const entry of entries) if (entry.isDirectory() && !(rel === '' && source.skip.includes(entry.name))) await walk(path.join(dir, entry.name), rel ? `${rel}/${entry.name}` : entry.name);
+    }
+    await walk(source.root, '');
+    const RULE = 'm1';
+    const { known, keep, commit } = writer(source);
+    const tagsIn = file => new Promise(done => execFile('ffprobe', ['-v', 'error', '-show_entries', 'format=duration:format_tags', '-of', 'json', file], { timeout: 60_000 }, (error, out) => {
+        try { const { format } = JSON.parse(out); done({ seconds: Math.round(Number(format.duration) || 0) || null, ...Object.fromEntries(Object.entries(format.tags || {}).map(([name, value]) => [name.toLowerCase(), String(value).trim()])) }); } catch { done({}); }
+    }));
+    const artOf = (album, parts) => {
+        const own = ['folder.jpg', 'cover.jpg', 'front.jpg', 'albumart.jpg', 'folder.png', 'cover.png'].map(name => album.beside.get(name)).find(Boolean);
+        if (own) return own;
+        // No picture of its own: the artist's, one folder up.
+        return parts.length > 1 && existsSync(path.join(source.root, parts[0], 'folder.jpg')) ? `${'../'.repeat(parts.length - 1)}folder.jpg` : null;
+    };
+    let taken = 0, read = 0;
+    async function worker() {
+        while (!stopping && taken < albums.length) {
+            const album = albums[taken++], parts = album.folder ? album.folder.split('/') : [], artist = parts[0] || source.name, loose = parts.length <= 1;
+            const facts = await Promise.all(album.tracks.map(name => stat(path.join(source.root, album.folder, name)).catch(() => null)));
+            const art = artOf(album, parts), series = `${artist} · ${loose ? 'loose tracks' : parts.slice(1).join(' · ')}`, albumKey = `album:${album.folder}`;
+            const marks = album.tracks.map((name, at) => facts[at] ? `${RULE}:${facts[at].size}:${Math.round(facts[at].mtimeMs)}` : null);
+            const albumMark = `${RULE}:${album.tracks.length}:${art}:${facts.reduce((sum, info) => sum + (info?.size || 0), 0)}`;
+            const key = name => album.folder ? `${album.folder}/${name}` : name;
+            // Nothing in this folder changed: the tags inside need not be read again.
+            if (known.get(albumKey)?.changed === albumMark && album.tracks.every((name, at) => known.get(key(name))?.changed === marks[at])) {
+                keep(albumKey, albumMark);
+                album.tracks.forEach((name, at) => { if (marks[at]) keep(key(name), marks[at]); });
+                continue;
+            }
+            const tags = [];
+            for (const name of album.tracks) tags.push(await tagsIn(path.join(source.root, album.folder, name)));
+            const nfo = album.beside.get('album.nfo') ? (await readFile(path.join(source.root, album.folder, album.beside.get('album.nfo')), 'utf8').catch(() => '')).slice(0, 100_000) : '';
+            const yearOf = text => { const year = Number((/\b(1[5-9]|20)\d\d\b/.exec(text || '') || [])[0]); return year || null; };
+            const year = (!loose && Number(tagOf(nfo, 'year'))) || most(tags.map(tag => yearOf(tag.date || tag.year || tag.originaldate)));
+            const genres = (!loose && tagsOf(nfo, 'genre').length ? tagsOf(nfo, 'genre') : [most(tags.map(tag => tag.genre))].filter(Boolean)).flatMap(genre => genre.split(/\s*[;/]\s*/)).filter(genre => genre && !/^\(?\d+\)?$/.test(genre)).slice(0, 4);
+            const title = loose ? 'Loose tracks' : most(tags.map(tag => tag.album)) || parts.at(-1);
+            keep(albumKey, albumMark, { title, sort: sortOf(title), author_sort: sortOf(artist), authors: artist, series, year, tags: genres.join(SEP), folder: album.folder, cover: art ? 1 : 0, part: 2, art,
+                seconds: tags.reduce((sum, tag) => sum + (tag.seconds || 0), 0) || null }, [artist], genres);
+            album.tracks.forEach((name, at) => {
+                if (!marks[at]) return;
+                const tag = tags[at], numbered = /^(\d{1,3})[ ._-]/.exec(name), number = Number((tag.track || '').split('/')[0]) || (numbered ? Number(numbered[1]) : at + 1), disc = Number((tag.disc || '').split('/')[0]) || 0;
+                const named = tag.title || name.replace(AUDIO, '').replace(/^\d{1,3}[ ._-]+/, '').replace(/_/g, ' ').trim() || name;
+                keep(key(name), marks[at], { title: named, sort: sortOf(named), authors: tag.artist || artist, series, series_index: (disc > 1 ? disc * 1000 : 0) + number, year: yearOf(tag.date || tag.year) || year,
+                    tags: genres.join(SEP), folder: album.folder, cover: art ? 1 : 0, part: 1, art, seconds: tag.seconds || null }, [], [], { format: name.split('.').pop().toUpperCase(), name, bytes: facts[at].size });
+            });
+            if (++read % 100 === 0) console.log(`  ${source.name}: ${read} folders of tracks read`);
+        }
+    }
+    await Promise.all(Array.from({ length: WORKERS }, worker));
+    if (stopping) throw new Error('stopped before the catalogue was written. Run again.');
+    return commit();
 }
 
 // ---- Stage 2: the words inside ----
@@ -577,14 +656,14 @@ if (import.meta.url === `file://${process.argv[1]}`) {
         if (stopping) break;
         try {
             if (stage('details')) {
-                const at = Date.now(), read = await (source.kind === 'calibre' ? readCalibre(source) : source.kind === 'video' ? readVideo(source) : readFolders(source));
-                console.log(`${source.name}: ${read.books} ${source.kind === 'video' ? 'videos and shows' : 'books'} read (${read.added} new, ${read.changed} changed, ${read.gone} gone) in ${seconds(at)} s`);
+                const at = Date.now(), read = await (source.kind === 'calibre' ? readCalibre(source) : source.kind === 'video' ? readVideo(source) : source.kind === 'music' ? readMusic(source) : readFolders(source));
+                console.log(`${source.name}: ${read.books} ${source.kind === 'video' ? 'videos and shows' : source.kind === 'music' ? 'tracks and albums' : 'books'} read (${read.added} new, ${read.changed} changed, ${read.gone} gone) in ${seconds(at)} s`);
             }
-            if (stage('text') && source.kind !== 'video' && !stopping) {
+            if (stage('text') && !['video', 'music'].includes(source.kind) && !stopping) {
                 const at = Date.now(), read = await readText(source);
                 if (read.books) console.log(`${source.name}: ${read.books} books looked into in ${seconds(at)} s: ${read.withText} have text (${read.pages.toLocaleString()} pages)${read.failed ? `, ${read.failed} could not be read` : ''}`);
             }
-            if (stage('vectors') && OLLAMA && !stopping) {
+            if (stage('vectors') && OLLAMA && source.kind !== 'music' && !stopping) {
                 const at = Date.now(), made = await writeVectors(source);
                 if (made) console.log(`${source.name}: ${made} meaning-vectors written in ${seconds(at)} s`);
             }

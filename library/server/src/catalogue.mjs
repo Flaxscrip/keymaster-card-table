@@ -20,14 +20,15 @@ import path from 'node:path';
 const LEVELS = ['member', 'moderator', 'admin', 'owner'];
 const atLeast = (level, wanted) => LEVELS.indexOf(level) >= LEVELS.indexOf(wanted);
 const VIDEO_TYPES = { mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', mkv: 'video/x-matroska', webm: 'video/webm', avi: 'video/x-msvideo', wmv: 'video/x-ms-wmv', mpg: 'video/mpeg', mpeg: 'video/mpeg', ts: 'video/mp2t' };
-const TYPES = { ...VIDEO_TYPES, epub: 'application/epub+zip', pdf: 'application/pdf', txt: 'text/plain; charset=utf-8', html: 'text/html; charset=utf-8', mobi: 'application/x-mobipocket-ebook', azw: 'application/vnd.amazon.ebook' };
+const AUDIO_TYPES = { mp3: 'audio/mpeg', flac: 'audio/flac', m4a: 'audio/mp4', aac: 'audio/aac', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg', wav: 'audio/wav', wma: 'audio/x-ms-wma' };
+const TYPES = { ...VIDEO_TYPES, ...AUDIO_TYPES, epub: 'application/epub+zip', pdf: 'application/pdf', txt: 'text/plain; charset=utf-8', html: 'text/html; charset=utf-8', mobi: 'application/x-mobipocket-ebook', azw: 'application/vnd.amazon.ebook' };
 
 export function readSources(file) {
     if (!file || !existsSync(file)) return [];
     const listed = JSON.parse(readFileSync(file, 'utf8'));
     return listed.map(source => {
         if (!/^[a-z0-9-]{1,40}$/.test(source.id || '')) throw new Error(`A source needs an id of small letters, digits and dashes: ${JSON.stringify(source.id)}`);
-        if (!['calibre', 'folders', 'video'].includes(source.kind)) throw new Error(`Source ${source.id}: kind must be "calibre" (a Calibre library), "folders" (PDFs in topic folders) or "video" (films and shows in folders)`);
+        if (!['calibre', 'folders', 'video', 'music'].includes(source.kind)) throw new Error(`Source ${source.id}: kind must be "calibre" (a Calibre library), "folders" (PDFs in topic folders), "video" (films and shows in folders) or "music" (artist folders of albums)`);
         if (!source.root || !path.isAbsolute(source.root)) throw new Error(`Source ${source.id}: root must be a full path`);
         return {
             id: source.id, name: String(source.name || source.id), kind: source.kind, root: path.resolve(source.root),
@@ -60,8 +61,9 @@ export function openCatalogue(file) {
     // Added after the first version: how much of a book's text is in the text index.
     const has = new Set(db.prepare('pragma table_info(book)').all().map(column => column.name));
     for (const [name, type] of [['pages', 'integer'], ['text_pages', 'integer'], ['text_quality', 'real'], ['text_at', 'text'], ['recog_at', 'text'], ['recog_pages', 'integer'],
-        // For video: part is 1 for an episode and 2 for the show it belongs to; art is the poster's file; minutes is the running time.
-        ['part', 'integer'], ['art', 'text'], ['minutes', 'integer']]) if (!has.has(name)) db.exec(`alter table book add column ${name} ${type}`);
+        // For video and music: part is 1 for an episode or track and 2 for the show or album it belongs to;
+        // art is the poster's or cover's file; minutes and seconds are the running time.
+        ['part', 'integer'], ['art', 'text'], ['minutes', 'integer'], ['seconds', 'integer']]) if (!has.has(name)) db.exec(`alter table book add column ${name} ${type}`);
     db.exec('create index if not exists book_topic on book (source, topic)');
     const find = db.prepare(`select sql from sqlite_master where name = 'find'`).get()?.sql || '';
     if (!/\btopic\b/.test(find)) {
@@ -145,11 +147,11 @@ export function mountCatalogue(app, { config, needs, json, tickets, fail, ticket
 
     const card = row => ({
         id: row.id, source: row.source, title: row.title, authors: row.authors || '', series: row.series || '', seriesIndex: row.series_index,
-        year: row.year, topic: row.topic || '', cover: !!row.cover, shelved: !!row.did, part: row.part || 0,
+        year: row.year, topic: row.topic || '', cover: !!row.cover, shelved: !!row.did, part: row.part || 0, seconds: row.seconds || null,
         // A show's card says how many episodes are stacked under it.
-        ...(row.part === 2 ? { episodes: db.prepare('select count(*) n from book where source = ? and series = ? and part = 1').get(row.source, row.title).n } : {}),
+        ...(row.part === 2 ? { episodes: db.prepare('select count(*) n from book where source = ? and series = ? and part = 1').get(row.source, row.series || row.title).n } : {}),
     });
-    const CARD = 'b.id, b.source, b.title, b.authors, b.series, b.series_index, b.year, b.topic, b.cover, b.did, b.part';
+    const CARD = 'b.id, b.source, b.title, b.authors, b.series, b.series_index, b.year, b.topic, b.cover, b.did, b.part, b.seconds';
     const WHOLE = 'coalesce(part, 0) <> 1'; // not an episode: episodes are counted and shown under their show
 
     app.get('/library/catalogue', needs('member'), (req, res) => {
@@ -158,7 +160,7 @@ export function mountCatalogue(app, { config, needs, json, tickets, fail, ticket
                 key: keyFor(req.who.level),
                 meaning: !!config.ollama,
                 sources: open(req.who.level).map(source => {
-                    const n = db.prepare(`select sum(${WHOLE}) books, sum(part = 1) episodes, count(vec) vectors, count(distinct series) series, count(distinct topic) topics,
+                    const n = db.prepare(`select sum(${WHOLE}) books, sum(part = 1) episodes, count(vec) vectors, count(distinct series) series, count(distinct topic) topics, count(distinct year) years,
                         count(text_at) looked, sum(text_pages > 0) withText, sum(text_pages) textPages,
                         (select count(distinct a.name) from author a join book x on x.id = a.book where x.source = ?) authors,
                         (select count(distinct t.name) from tag t join book x on x.id = t.book where x.source = ?) tags from book where source = ?`).get(source.id, source.id, source.id);
@@ -186,7 +188,8 @@ export function mountCatalogue(app, { config, needs, json, tickets, fail, ticket
             if (!within.length) return res.json({ total: 0, shelves: [] });
             const by = String(req.query.by || 'author'), like = `%${String(req.query.q || '').trim().replace(/[%_]/g, ' ')}%`;
             const from = by === 'topic' ? `(select topic name, lower(topic) sort, id from book where topic is not null and source in (${marks(within)}))`
-                : by === 'series' ? `(select series name, lower(series) sort, id from book where series is not null and source in (${marks(within)}))`
+                : by === 'series' ? `(select series name, lower(series) sort, id from book where series is not null and coalesce(part, 0) <> 2 and source in (${marks(within)}))`
+                : by === 'year' ? `(select cast(year as text) name, cast(year as text) sort, id from book where year is not null and coalesce(part, 0) <> 1 and source in (${marks(within)}))`
                 : by === 'tag' ? `(select t.name, lower(t.name) sort, b.id from tag t join book b on b.id = t.book where b.source in (${marks(within)}))`
                 : `(select a.name, a.sort, b.id from author a join book b on b.id = a.book where b.source in (${marks(within)}))`;
             const total = db.prepare(`select count(distinct name) n from ${from} where name like ?`).get(...within, like).n;
@@ -233,7 +236,7 @@ export function mountCatalogue(app, { config, needs, json, tickets, fail, ticket
             if (!within.length) return res.json({ total: 0, books: [] });
             const q = String(req.query.q || '').trim().slice(0, 300), mode = ['meaning', 'inside'].includes(req.query.mode) ? req.query.mode : 'words';
             const where = [`b.source in (${marks(within)})`], args = [...within];
-            for (const [name, sql] of [['author', 'b.id in (select book from author where name = ?)'], ['series', 'b.series = ?'], ['topic', 'b.topic = ?'], ['tag', 'b.id in (select book from tag where name = ?)']]) {
+            for (const [name, sql] of [['author', 'b.id in (select book from author where name = ?)'], ['series', 'b.series = ?'], ['topic', 'b.topic = ?'], ['year', 'b.year = ?'], ['tag', 'b.id in (select book from tag where name = ?)']]) {
                 if (req.query[name]) { where.push(sql); args.push(String(req.query[name])); }
             }
 
@@ -278,7 +281,7 @@ export function mountCatalogue(app, { config, needs, json, tickets, fail, ticket
                 return res.json({ total, books: rows.map(card) });
             }
             // Walking the shelves, a show is one card; its episodes come out when it is picked.
-            if (!req.query.series) where.push(`coalesce(b.part, 0) <> 1`);
+            where.push(req.query.series ? `coalesce(b.part, 0) <> 2` : `coalesce(b.part, 0) <> 1`);
             const total = db.prepare(`select count(*) n from book b where ${where.join(' and ')}`).get(...args).n;
             const order = req.query.series ? 'b.series_index, b.sort' : 'b.author_sort, b.series, b.series_index, b.sort';
             const rows = db.prepare(`select ${CARD} from book b where ${where.join(' and ')} order by ${order} limit ? offset ?`).all(...args, limit, offset);
@@ -306,7 +309,7 @@ export function mountCatalogue(app, { config, needs, json, tickets, fail, ticket
             res.json({
                 ...card(row), description: row.description || '', tags: row.tags ? row.tags.split('\u001f') : [],
                 sourceName: source.name, kind: source.kind, publish: source.publish, online: online(source),
-                minutes: row.minutes, pages: row.pages, textPages: row.text_pages, looked: !!row.text_at, recognised: !!row.recog_at, inside,
+                minutes: row.minutes, seconds: row.seconds, pages: row.pages, textPages: row.text_pages, looked: !!row.text_at, recognised: !!row.recog_at, inside,
                 files: db.prepare('select format, bytes from file where book = ? order by format').all(row.id),
             });
         } catch (error) {
@@ -370,6 +373,7 @@ export function mountCatalogue(app, { config, needs, json, tickets, fail, ticket
         const source = byId[row.source];
         const from = source.kind === 'folders'
             ? inside(source, row.folder, db.prepare(`select name from file where book = ? and format = 'PDF'`).get(row.id)?.name || '-')
+            : source.kind === 'music' ? inside(source, row.folder, row.art || '-')
             : source.kind === 'video' ? inside(source, row.folder, row.art || db.prepare('select name from file where book = ?').get(row.id)?.name || '-')
             : inside(source, row.folder, 'cover.jpg');
         if (!from || !existsSync(from)) return null;
@@ -449,7 +453,9 @@ export function mountCatalogue(app, { config, needs, json, tickets, fail, ticket
             const level = levelOfKey(req);
             if (!level) return fail(res, 401, 'Sign in first.');
             const row = bookFor(req.params.id, level);
-            const kept = row && db.prepare('select name, format from file where book = ? and format = ?').get(row.id, String(req.params.format).toUpperCase());
+            // "any" is the one file of a thing that has only one: a track, a film.
+            const wanted = String(req.params.format).toUpperCase();
+            const kept = row && (wanted === 'ANY' ? db.prepare('select name, format from file where book = ? limit 1').get(row.id) : db.prepare('select name, format from file where book = ? and format = ?').get(row.id, wanted));
             if (!kept) return fail(res, 404, 'No such file here.');
             const source = byId[row.source], full = inside(source, row.folder, kept.name);
             if (!online(source)) return fail(res, 503, `${source.name} is away: its drive is not connected.`);

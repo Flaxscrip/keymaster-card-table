@@ -25,5 +25,13 @@
     "skip": [
       "Home videos"
     ]
+  },
+  {
+    "id": "music",
+    "name": "Music",
+    "kind": "music",
+    "root": "/Volumes/Drive/Music",
+    "see": "member",
+    "publish": false
   }
 ]

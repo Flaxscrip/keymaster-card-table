@@ -69,7 +69,9 @@ interface Store {
 // ---- One store for the table and the lifted cards ----
 const DOOR_KEY = 'cardTable.library.door';
 const SESSION_KEY = 'cardTable.library.session';
-const defaultDoor = () => `${location.protocol}//${location.hostname}:4260`;
+// The door is on the Table's own host: port 4260, or 8443 when the Table is
+// served over https (service/mac/https.sh puts the door there).
+const defaultDoor = () => location.protocol === 'https:' ? `https://${location.hostname}:8443` : `http://${location.hostname}:4260`;
 let store: Store = {
     door: localStorage.getItem(DOOR_KEY) || defaultDoor(), info: null, unreachable: false, session: null,
     items: [], links: {}, named: [], folders: [], treeCid: '', folder: '', filter: null, catalog: {}, cataloguing: { on: false, model: null, pending: 0 }, byIndex: false, category: null, asked: null, collection: null, playing: null, incoming: [],

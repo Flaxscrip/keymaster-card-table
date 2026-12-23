@@ -3,6 +3,7 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { Keymaster } from './wallet';
 import { fetchData, nodeUrl, readAhead, readingOnce, switchNode } from './wallet';
+import { timed } from './timing';
 import { collectWires, loadWires, mailboxOf, takesTips, Wire } from './wires';
 
 export interface IdCard {
@@ -316,7 +317,8 @@ function errorText(error: any): string {
     return error?.error || error?.message || String(error);
 }
 
-const loadTable = (km: Keymaster, avatars: Map<string, string>) => readingOnce(async () => {
+const loadTable = (km: Keymaster, avatars: Map<string, string>) => timed('set the table', () => loadTableNow(km, avatars));
+const loadTableNow = (km: Keymaster, avatars: Map<string, string>) => readingOnce(async () => {
     // Every DID the wallet knows of, asked for together before Keymaster walks them one by one.
     try {
         const wallet = await km.loadWallet() as any;

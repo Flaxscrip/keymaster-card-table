@@ -6,10 +6,15 @@ import Keymaster from '@didcid/keymaster';
 import WalletWeb from '@didcid/keymaster/wallet/web';
 import CipherWeb from '@didcid/cipher/web';
 import type { Buffer } from 'buffer';
+import { timed } from './timing';
 
 const GATEKEEPER_KEY = 'gatekeeperUrl';
 const NODES_KEY = 'cardTable.nodes';
-export const DEFAULT_URL = import.meta.env.VITE_GATEKEEPER_URL || 'https://archon.technology';
+// An https page may not call an http node, so a Table served over https
+// reaches a plain-http node through its own server, which passes /node on
+// (see service/serve.mjs).
+const BUILT_URL = import.meta.env.VITE_GATEKEEPER_URL || 'https://archon.technology';
+export const DEFAULT_URL = location.protocol === 'https:' && BUILT_URL.startsWith('http:') ? `${location.origin}/node` : BUILT_URL;
 
 const gatekeeper = new DrawbridgeClient();
 export const cipher = new CipherWeb();
@@ -81,7 +86,7 @@ function rememberNode(url: string) {
 }
 
 export async function connectNode(): Promise<void> {
-    await gatekeeper.connect({ url: nodeUrl() });
+    await timed('connect to the node', () => gatekeeper.connect({ url: nodeUrl() }));
     rememberNode(nodeUrl());
 }
 
@@ -130,7 +135,7 @@ export async function doorKeymaster(url: string, token: string): Promise<Keymast
 export async function openWallet(passphrase: string, create: boolean): Promise<Keymaster> {
     opened = passphrase;
     const keymaster = new Keymaster({ gatekeeper, wallet: walletStore, cipher, passphrase });
-    await (create ? keymaster.loadOrCreateWallet() : keymaster.loadWallet());
+    await timed('unlock the wallet', () => create ? keymaster.loadOrCreateWallet() : keymaster.loadWallet());
     return keymaster;
 }
 

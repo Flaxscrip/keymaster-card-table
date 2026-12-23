@@ -54,6 +54,19 @@ touches: the project folder if it is in Documents, and any external drive the
 Library reads. Until you answer, the service waits. If no question appears,
 allow it under System Settings → Privacy & Security → Files and Folders.
 
+### https on a tailnet
+
+`service/mac/https.sh on` gives the Table and the Library door https
+addresses on this Mac's Tailscale name, for devices on your tailnet only.
+Browsers keep some things for https pages: their built-in passphrase hashing,
+which the Table uses to open the wallet (a device that runs JavaScript slowly,
+such as an iPad in Lockdown Mode, takes half a minute without it), and the
+Install button on a desktop. An https Table reaches a plain-http node through
+its own server at `/node`, and finds the door on port 8443. Add the https
+address to `LIBRARY_ORIGINS` in `library/server/.env`. A browser treats the
+https address as a different site, so its wallet starts empty there: bring
+yours in with the recovery phrase.
+
 ## Things to know
 
 - **Chips are real bitcoin** where the node's Lightning runs on mainnet, and the node holds

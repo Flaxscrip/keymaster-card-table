@@ -440,7 +440,7 @@ export function BoxItemSlip({ did, name }: { did: string; name: string }) {
 export function SafeSlip() {
     const g = useGame();
     const { km, data } = g;
-    const [view, setView] = useState<'main' | 'phrase' | 'passphrase' | 'check' | 'bring'>('main');
+    const [view, setView] = useState<'main' | 'phrase' | 'passphrase' | 'check' | 'bring' | 'restore'>('main');
     const [backedUp, setBackedUp] = useState<string | null | undefined>(undefined);
     const [secret, setSecret] = useState('');
     const [next, setNext] = useState('');
@@ -513,6 +513,30 @@ export function SafeSlip() {
         if (ok) {
             g.note('Passphrase changed');
             go('main');
+        }
+    }
+
+    // Replace this browser's wallet with the last backup on the network. The
+    // keys are the same either way (they come from the recovery phrase); what
+    // changes is the list of identities, cards and addresses, which goes back to
+    // what it was when that backup was made.
+    async function restore() {
+        if (!(await proven())) return;
+        const ok = await g.run('Bringing the backup back…', async () => {
+            // Keymaster's recoverWallet hands back the wallet it already had when it
+            // can't read the backup, with no error. Read the backup here first, so
+            // a missing one or a node that doesn't answer is said out loud.
+            const bank = await km.resolveSeedBank();
+            const backup = (bank.didDocumentData as any)?.wallet;
+            if (!backup) throw new Error('There is no backup of this wallet on the network.');
+            const kept = await km.resolveAsset(backup) as any;
+            if (typeof kept?.backup !== 'string') throw new Error("The backup couldn't be read at this node. Nothing was changed.");
+            await km.recoverWallet(backup);
+            return true;
+        });
+        if (ok) {
+            g.note('The wallet is as it was in the backup');
+            g.setLift(null);
         }
     }
 
@@ -598,6 +622,25 @@ export function SafeSlip() {
         );
     }
 
+    if (view === 'restore') {
+        const when = backedUp ? new Date(backedUp).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '';
+        return (
+            <form className="slip safe-slip" onSubmit={e => { e.preventDefault(); restore(); }}>
+                <h2>Restore from the backup</h2>
+                <p>This replaces the wallet in this browser with the backup made {when}. Use it to catch this device up after backing up on another one.</p>
+                <p className="problem">Anything added in this browser since that backup leaves the wallet: identities, cards and addresses. If this browser has something newer worth keeping, go back and back it up first.</p>
+                <label>Passphrase
+                    <input type="password" value={secret} onChange={e => { setSecret(e.target.value); setProblem(''); }} autoFocus autoComplete="current-password" />
+                </label>
+                {problem && <p className="problem" role="alert">{problem}</p>}
+                <div className="row end">
+                    <button type="button" onClick={() => go('main')}>Back</button>
+                    <button className="danger" type="submit">Replace this wallet</button>
+                </div>
+            </form>
+        );
+    }
+
     if (view === 'check') {
         const bad = found ? found.invalid + found.deleted : 0;
         return (
@@ -649,6 +692,10 @@ export function SafeSlip() {
                 <button onClick={backUp}>
                     <strong>Back up the wallet</strong>
                     <span>{backedUp === undefined ? 'Looking…' : backedUp ? `Last backed up ${new Date(backedUp).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}` : 'Never backed up'}</span>
+                </button>
+                <button disabled={!backedUp} onClick={() => go('restore')}>
+                    <strong>Restore from the backup</strong>
+                    <span>{backedUp ? 'Replace this wallet with it' : backedUp === undefined ? 'Looking…' : 'There is no backup yet'}</span>
                 </button>
                 <button onClick={saveFile}>
                     <strong>Save a wallet file</strong>

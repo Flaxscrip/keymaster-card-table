@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useGame } from './game';
 import { Tile } from './CardRoom';
 import { libraryCall, libraryDoor } from './Library';
+import { amend, mark, register } from './back';
 
 interface Source { id: string; name: string; kind: string; episodes: number | null; years: number; books: number; authors: number; series: number; tags: number; topics: number; vectors: number; looked: number; withText: number | null; textPages: number | null; online: boolean; publish: boolean; read: string | null }
 interface Book { id: number; source: string; title: string; authors: string; series: string; seriesIndex: number | null; year: number | null; topic: string; cover: boolean; shelved: boolean; part?: number; episodes?: number; seconds?: number | null; pages?: number; first?: number }
@@ -81,7 +82,12 @@ async function deal(more = false) {
 function go(change: Partial<Cat>, keep = false) {
     put({ walk: null, pick: null, ...(keep ? {} : { q: '' }), ...change });
     deal();
+    mark();
 }
+// The browser's back button walks the shelves too.
+register('shelves', () => ({ source: cat.source, walk: cat.walk, pick: cat.pick, q: cat.q, mode: cat.mode }),
+    (was: Pick<Cat, 'source' | 'walk' | 'pick' | 'q' | 'mode'>) => { put(was); if (cat.info) deal(); },
+    { source: '', walk: null, pick: null, q: '', mode: 'words' });
 
 const hue = (text: string) => [...text].reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) % 360, 7);
 type Faced = Pick<Book, 'id' | 'title' | 'cover'>;
@@ -107,7 +113,7 @@ export function CatalogueZones({ onShelf, shelved, admin }: { onShelf: () => voi
     useEffect(() => { setTyped(c.q); }, [c.q]);
     useEffect(() => {
         if (typed === cat.q) return;
-        const timer = setTimeout(() => { put({ q: typed }); deal(); }, 320);
+        const timer = setTimeout(() => { put({ q: typed }); deal(); amend(); }, 320);
         return () => clearTimeout(timer);
     }, [typed]);
 
@@ -159,12 +165,12 @@ export function CatalogueZones({ onShelf, shelved, admin }: { onShelf: () => voi
                     <span>{count}</span>
                 </header>
                 <div className="zone-body">
-                    <form className="lib-form cat-search" role="search" onSubmit={e => { e.preventDefault(); put({ q: typed }); deal(); }}>
+                    <form className="lib-form cat-search" role="search" onSubmit={e => { e.preventDefault(); put({ q: typed }); deal(); amend(); }}>
                         <input type="search" value={typed} onChange={e => setTyped(e.target.value)} maxLength={300} aria-label={c.walk ? `Find among the ${many}` : 'Search the catalogue'}
                             placeholder={c.walk ? `Find among the ${many}` : c.mode === 'meaning' ? 'Describe the book: a lonely robot learning to be human' : c.mode === 'inside' ? 'Words from inside the books: marbled paper edges' : here?.kind === 'video' ? 'Title, director, show, genre or a word from the plot' : here?.kind === 'music' ? 'Track, album, artist or genre' : 'Title, author, series, topic, tag or a word from the description'} />
                         {!c.walk && modes.length > 1 && (
                             <div className="cat-modes" role="group" aria-label="Where to search">
-                                {modes.map(one => <button key={one.mode} type="button" className={`pill ${c.mode === one.mode ? 'on' : ''}`} aria-pressed={c.mode === one.mode} onClick={() => { put({ mode: one.mode }); if (cat.q.trim()) deal(); }}>{one.label}</button>)}
+                                {modes.map(one => <button key={one.mode} type="button" className={`pill ${c.mode === one.mode ? 'on' : ''}`} aria-pressed={c.mode === one.mode} onClick={() => { put({ mode: one.mode }); if (cat.q.trim()) deal(); amend(); }}>{one.label}</button>)}
                             </div>
                         )}
                     </form>

@@ -14,6 +14,7 @@ import { hold, touch } from './hold';
 import { doorKeymaster } from './wallet';
 import { sleeveFiles } from './Album';
 import type { Keymaster } from './wallet';
+import { mark, register, useBack } from './back';
 import { CatalogueZones, forgetCatalogue, NowPlaying, readCatalogue, useCatalogueSources, useQueue } from './Catalogue';
 
 type Kind = 'photo' | 'film' | 'track' | 'file';
@@ -136,7 +137,11 @@ async function ask(question: string) {
     set({ asked: { question, ...got }, byIndex: false, category: null, collection: null, filter: null });
 }
 // Leave whatever special view is open, then apply the change.
-const show = (change: Partial<Store>) => set({ asked: null, byIndex: false, category: null, collection: null, filter: null, ...change });
+const show = (change: Partial<Store>) => { set({ asked: null, byIndex: false, category: null, collection: null, filter: null, ...change }); mark(); };
+// The browser's back button walks the shelf of filed items.
+register('filed', () => ({ folder: store.folder, filter: store.filter, byIndex: store.byIndex, category: store.category, collection: store.collection }),
+    (was: Pick<Store, 'folder' | 'filter' | 'byIndex' | 'category' | 'collection'>) => set({ asked: null, ...was, folder: !was.folder || store.folders.includes(was.folder) ? was.folder : '' }),
+    { folder: '', filter: null, byIndex: false, category: null, collection: null });
 const entryOf = (item?: LibItem) => item?.file ? store.catalog[item.file.cid] : undefined;
 
 // ---- The folder tree ----
@@ -298,6 +303,7 @@ export default function LibraryTable() {
     // A library with sources opens on its catalogue; the shelf of filed items is one step away.
     const sources = useCatalogueSources();
     const [onShelf, setOnShelf] = useState(() => localStorage.getItem('cardTable.library.view') === 'shelf');
+    useBack('library', onShelf, setOnShelf, false);
     const seeShelf = (shelf: boolean) => { setOnShelf(shelf); localStorage.setItem('cardTable.library.view', shelf ? 'shelf' : 'catalogue'); };
     const catalogue = !!lib.session && sources.length > 0 && !onShelf;
     useEffect(() => { if (!lib.session) forgetCatalogue(); }, [lib.session]);

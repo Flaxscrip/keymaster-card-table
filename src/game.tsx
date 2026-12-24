@@ -4,6 +4,7 @@ import { createContext, ReactNode, useCallback, useContext, useEffect, useRef, u
 import type { Keymaster } from './wallet';
 import { fetchData, nodeUrl, readAhead, readingOnce, switchNode } from './wallet';
 import { timed } from './timing';
+import { useBack } from './back';
 import { collectWires, loadWires, mailboxOf, takesTips, Wire } from './wires';
 
 export interface IdCard {
@@ -605,6 +606,15 @@ export function GameProvider({ km, children }: { km: Keymaster; children: ReactN
     const [dealer, setDealer] = useState(false);
     const [play, choosePlay] = useState<GameId>(() => GAMES.some(game => game.id === localStorage.getItem('cardTable.game')) ? localStorage.getItem('cardTable.game') as GameId : 'wallet');
     const setPlay = useCallback((game: GameId) => { localStorage.setItem('cardTable.game', game); choosePlay(game); setAlbum(null); setOpenBox(null); liftUp(null); }, []);
+    // The browser's back button walks these: the game, and what is open on it.
+    // Going back reopens only slips that are safe to open again from nothing.
+    useBack('game', play, (game: GameId) => { if (GAMES.some(known => known.id === game)) { localStorage.setItem('cardTable.game', game); choosePlay(game); } }, '' as GameId);
+    useBack('open', { lift, album, box: openBox, dealer }, (was: { lift: Lift | null; album: { page?: string } | null; box: string | null; dealer: boolean }) => {
+        liftUp(was.lift && ['book', 'pub', 'workshop'].includes(was.lift.kind) ? was.lift : null);
+        setAlbum(was.album);
+        setOpenBox(was.box);
+        setDealer(was.dealer);
+    }, { lift: null, album: null, box: null, dealer: false });
     const [committed, setCommitted] = useState<string[]>([]);
     const [notes, setNotes] = useState<{ id: number; text: string; bad: boolean }[]>([]);
     const [question, setQuestion] = useState<{ text: string; yes: string; answer: (ok: boolean) => void } | null>(null);
